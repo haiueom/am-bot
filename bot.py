@@ -29,6 +29,22 @@ MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
 LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 ITUNES_API = "https://itunes.apple.com/search"
 RESULTS: dict[str, tuple[str, bool]] = {}  # token -> (apple music url, lyrics)
+SETTINGS_FILE = BASE / "settings.json"
+SETTINGS: dict = {}
+if SETTINGS_FILE.exists():
+    try:
+        SETTINGS = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        SETTINGS = {}
+
+
+def get_lyrics(chat: int) -> bool:
+    return bool(SETTINGS.get(str(chat), {}).get("lyrics", True))
+
+
+def set_lyrics(chat: int, value: bool) -> None:
+    SETTINGS.setdefault(str(chat), {})["lyrics"] = value
+    SETTINGS_FILE.write_text(json.dumps(SETTINGS, indent=1), encoding="utf-8")
 
 
 def load_env() -> None:
@@ -209,11 +225,16 @@ def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
         QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
 
 
-def split_query(text: str) -> tuple[str, str, bool]:
-    """('about you', 'song', False) — supports `album <name>` and a `lyrics` word."""
+def split_query(text: str) -> tuple[str, str, bool | None]:
+    """('about you', 'song', None) — `album <name>`; `lyrics`/`no lyrics` override the toggle (True/False, else None)."""
     q = text.strip()
-    lyrics = bool(re.search(r"\blyrics?\b", q, re.I))
-    q = re.sub(r"\blyrics?\b", "", q, flags=re.I).strip()
+    lyrics: bool | None = None
+    if re.search(r"\bno\s+lyrics?\b", q, re.I):
+        lyrics = False
+        q = re.sub(r"\bno\s+lyrics?\b", "", q, flags=re.I).strip()
+    elif re.search(r"\blyrics?\b", q, re.I):
+        lyrics = True
+        q = re.sub(r"\blyrics?\b", "", q, flags=re.I).strip()
     entity = "song"
     if q.lower().startswith("album "):
         entity, q = "album", q[6:].strip()
@@ -246,7 +267,8 @@ def search_keyboard(results: list[dict], entity: str, lyrics: bool) -> list[list
 
 
 def do_search(chat: int, text: str) -> None:
-    query, entity, lyrics = split_query(text)
+    query, entity, lyrics_kw = split_query(text)
+    lyrics = get_lyrics(chat) if lyrics_kw is None else lyrics_kw
     if not query:
         send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
         return
@@ -265,14 +287,18 @@ def do_search(chat: int, text: str) -> None:
 HELP = (
     "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
     "Or send a song name to search: `About You 1975`, `album Random Access Memories`.\n"
-    "Add the word `lyrics` to also get .lrc lyric files.\n"
+    "Lyrics (.lrc) are ON by default — toggle in /menu; `no lyrics` / `lyrics` in a message overrides once.\n"
     "/search <name> — search songs, /help — this message"
 )
 
-MENU_KEYBOARD = [
-    [{"text": "🔍 Search songs", "callback_data": "ask:search"}],
-    [{"text": "ℹ️ Help", "callback_data": "ask:help"}],
-]
+
+def menu_keyboard(chat: int) -> list[list[dict]]:
+    on = get_lyrics(chat)
+    return [
+        [{"text": "🔍 Search songs", "callback_data": "ask:search"}],
+        [{"text": f"💬 Lyrics: {'ON ✅' if on else 'OFF ❌'}", "callback_data": "toggle:lyrics"}],
+        [{"text": "ℹ️ Help", "callback_data": "ask:help"}],
+    ]
 
 COMMANDS = [
     {"command": "search", "description": "Search Apple Music songs/albums"},
@@ -281,27 +307,37 @@ COMMANDS = [
 
 
 def handle_callback(cb: dict) -> None:
-    api("answerCallbackQuery", {"callback_query_id": cb["id"]})
     m = cb.get("message") or {}
     chat = m.get("chat", {}).get("id")
     uid = cb.get("from", {}).get("id")
+    data = cb.get("data", "")
     if chat is None:
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         return
     if ALLOW and uid not in ALLOW:
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         send_text(chat, "not authorized")
         return
-    data = cb.get("data", "")
     if data.startswith("am:"):
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         entry = RESULTS.pop(data[3:], None)
         if not entry:
             send_text(chat, "expired — search again")
             return
         url, lyrics = entry
         enqueue(chat, url, lyrics)
+    elif data == "toggle:lyrics":
+        new = not get_lyrics(chat)
+        set_lyrics(chat, new)
+        api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": f"Lyrics {'ON' if new else 'OFF'}"})
+        api("editMessageReplyMarkup", {"chat_id": chat, "message_id": m.get("message_id"),
+                                       "reply_markup": {"inline_keyboard": menu_keyboard(chat)}})
     elif data == "ask:search":
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
     elif data == "ask:help":
-        send_text(chat, HELP)
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
+        send_text(chat, HELP, markup=menu_keyboard(chat))
 
 
 def handle_update(u: dict, offset_box: list[int]) -> None:
@@ -320,7 +356,7 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         send_text(chat, "not authorized")
         return
     if text.startswith(("/start", "/help", "/menu")):
-        send_text(chat, HELP, markup=MENU_KEYBOARD)
+        send_text(chat, HELP, markup=menu_keyboard(chat))
         return
     if text.startswith("/search"):
         do_search(chat, text[len("/search") :])
@@ -330,7 +366,9 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         do_search(chat, text)
         return
     url = match.group(0).rstrip(").,;")
-    lyrics = bool(re.search(r"\blyric", text.replace(url, " "), re.I))
+    rest = text.replace(url, " ")
+    lyrics_kw = split_query(rest)[2]
+    lyrics = get_lyrics(chat) if lyrics_kw is None else lyrics_kw
     enqueue(chat, url, lyrics)
 
 

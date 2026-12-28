@@ -1,4 +1,5 @@
 .venv/
 .downloads/
 .env
+settings.json
 __pycache__/

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.0] - 2026-12-29
+
+- Lyrics default ON. Per-chat toggle button `💬 Lyrics: ON/OFF` in /menu keyboard (callback `toggle:lyrics`, label edited in place), persisted in `settings.json` (gitignored).
+- `no lyrics` / `lyrics` in a message overrides the setting for that request.
+
 ## [0.3.0] - 2026-12-29
 
 - Menu: bot command list (`/search`, `/help`), `/start` help with inline keyboard, `/menu`.

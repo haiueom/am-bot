@@ -16,7 +16,7 @@ uv run gamdl auth             # one-time Apple Account sign-in (saved in ~/.gamd
 uv run python bot.py
 ```
 
-Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted. Include the word `lyrics` in the message to get `.lrc` lyric files uploaded too.
+Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted. `.lrc` lyric files are included by default; toggle per chat with the `💬 Lyrics` button in `/menu`, or write `no lyrics` / `lyrics` in a message to override once.
 
 No link? Send a song name (`About You 1975`) or `/search <name>` — bot queries the iTunes Search API and shows buttons; tap one to download. Prefix `album ` to search albums instead (`album Random Access Memories`).
 

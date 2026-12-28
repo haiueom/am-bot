@@ -70,7 +70,16 @@ assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")
 
 assert bot.split_query("About You lyrics") == ("About You", "song", True)
-assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album", False)
+assert bot.split_query("About You no lyrics") == ("About You", "song", False)
+assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album", None)
+with tempfile.TemporaryDirectory() as sd:
+    bot.SETTINGS_FILE = Path(sd) / "settings.json"
+    bot.SETTINGS.clear()
+    assert bot.get_lyrics(42) is True  # default ON
+    bot.set_lyrics(42, False)
+    assert bot.get_lyrics(42) is False and bot.get_lyrics(43) is True
+    assert json.loads(bot.SETTINGS_FILE.read_text())["42"]["lyrics"] is False
+assert "toggle:lyrics" in [b["callback_data"] for row in bot.menu_keyboard(43) for b in row]
 fake = [{"trackName": "About You", "artistName": "The 1975",
          "trackViewUrl": "https://music.apple.com/us/album/about-you/123?i=456&uo=4"}]
 rows = bot.search_keyboard(fake, "song", True)
