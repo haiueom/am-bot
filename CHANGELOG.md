@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.1] - 2026-12-29
+
+- Bot left public: `AM_BOT_ALLOW` empty in `.env` (whitelist code kept, off by default).
+
 ## [0.1.0] - 2026-12-29
 
 - Initial: Telegram bot wrapping `gamdl rip` — downloads Apple Music song/album/playlist/video links, uploads files to chat (sendAudio/sendVideo/sendDocument), 50MB cap, optional user whitelist, single-worker queue, per-job temp dirs.
