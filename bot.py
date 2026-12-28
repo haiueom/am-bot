@@ -68,7 +68,7 @@ STRINGS = {
             "🔎 Or send a song name: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
             "💬 Lyrics (.lrc) are on — toggle with the button below or write <code>no lyrics</code> / <code>lyrics</code>\n"
             "\n"
-            "/search &lt;name&gt; · /help"
+            "/start · /help · /lyric · /lang"
         ),
         "search_btn": "🔍 Search songs",
         "lyrics_on": "💬 Lyrics: ON ✅",
@@ -98,7 +98,7 @@ STRINGS = {
             "🔎 Atau kirim judul lagu: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
             "💬 Lirik (.lrc) aktif — ubah lewat tombol di bawah atau tulis <code>no lyrics</code> / <code>lyrics</code>\n"
             "\n"
-            "/search &lt;nama&gt; · /help"
+            "/start · /help · /lyric · /lang"
         ),
         "search_btn": "🔍 Cari lagu",
         "lyrics_on": "💬 Lirik: AKTIF ✅",
@@ -396,8 +396,10 @@ def menu_keyboard(chat: int) -> list[list[dict]]:
 
 
 COMMANDS = [
-    {"command": "search", "description": "Search Apple Music songs/albums"},
-    {"command": "help", "description": "How to use this bot"},
+    {"command": "start", "description": "Start this bot"},
+    {"command": "help", "description": "Show help menu"},
+    {"command": "lyric", "description": "Toggle lyrics on/off"},
+    {"command": "lang", "description": "Change language"},
 ]
 
 
@@ -465,11 +467,23 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
     if get_lang(chat) is None:
         send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
         return
-    if text.startswith(("/start", "/help", "/menu")):
+    cmd = text.split()[0].split("@")[0].lower()
+    if cmd in ("/start", "/help", "/menu"):
         send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
         return
-    if text.startswith("/search"):
-        do_search(chat, text[len("/search") :])
+    if cmd == "/lyric":
+        new = not get_lyrics(chat)
+        set_lyrics(chat, new)
+        send_text(chat, tr(chat, "lyrics_on" if new else "lyrics_off"), markup=menu_keyboard(chat))
+        return
+    if cmd == "/lang":
+        send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
+        return
+    if cmd == "/search":
+        do_search(chat, text[len(cmd) :])
+        return
+    if cmd.startswith("/"):
+        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
         return
     match = URL_RE.search(text)
     if not match:

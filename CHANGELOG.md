@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0] - 2026-12-29
+
+Command menu rework:
+
+- `setMyCommands` now lists `/start` (Start this bot), `/help` (Show help menu), `/lyric` (Toggle lyrics on/off), `/lang` (Change language).
+- New handlers: `/lyric` flips the per-chat lyrics setting and replies with the updated menu; `/lang` resends the language picker; `/start` and `/help` send the help card with menu.
+- Command matching strips `@botname` and lowercases; unknown `/commands` show help instead of searching.
+- `/search` still works but is no longer listed; help footer updated to `/start · /help · /lyric · /lang`.
+
 ## [0.7.0] - 2026-12-29
 
 UI polish (`rapikan tampilan`):
