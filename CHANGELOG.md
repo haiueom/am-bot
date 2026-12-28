@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0] - 2026-12-29
+
+UI polish (`rapikan tampilan`):
+
+- Messages now use Telegram `parse_mode: HTML`: bold title, `<code>` examples instead of literal backticks, no link previews.
+- All dynamic values (`url`, `query`, error text, filenames) HTML-escaped at call sites; buttons unaffected.
+- Help text rewritten shorter/structured for en + id; new `lang_btn` label (`🌐 Language` / `🌐 Bahasa`).
+- Menu keyboard is now a 2×2 grid: `[Search | Language]` / `[Lyrics toggle | Help]`.
+- Search pick prompt no longer appends `(songs)`/`(albums)`; `<b>` around query.
+
 ## [0.6.0] - 2026-12-29
 
 Security / robustness audit pass:

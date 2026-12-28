@@ -3,6 +3,7 @@
 Run: uv run python bot.py   (needs .env with AM_BOT_TOKEN; gamdl auth done once via `uv run gamdl auth`)
 """
 
+import html
 import json
 import mimetypes
 import os
@@ -61,15 +62,19 @@ def set_lang(chat: int, lang: str) -> None:
 STRINGS = {
     "en": {
         "help": (
-            "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
-            "Or send a song name to search: `About You 1975`, `album Random Access Memories`.\n"
-            "Lyrics (.lrc) are ON by default — toggle in /menu; `no lyrics` / `lyrics` overrides once.\n"
-            "/search <name> — search songs, /help — this message"
+            "<b>Apple Music downloader</b>\n"
+            "\n"
+            "🔗 Send a link — song, album, playlist or music video\n"
+            "🔎 Or send a song name: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
+            "💬 Lyrics (.lrc) are on — toggle with the button below or write <code>no lyrics</code> / <code>lyrics</code>\n"
+            "\n"
+            "/search &lt;name&gt; · /help"
         ),
         "search_btn": "🔍 Search songs",
         "lyrics_on": "💬 Lyrics: ON ✅",
         "lyrics_off": "💬 Lyrics: OFF ❌",
         "help_btn": "ℹ️ Help",
+        "lang_btn": "🌐 Language",
         "choose_lang": "🌐 Choose language:",
         "queued": "⏳ queued ({n} ahead): {url}",
         "downloading": "⏳ downloading {url}",
@@ -79,23 +84,27 @@ STRINGS = {
         "failed": "❌ download failed (exit {code})\n{out}",
         "search_failed": "❌ search failed: {e}",
         "no_results": "no {entity} results for: {q}",
-        "pick": "🔍 {q} ({entity}s) — pick one:",
-        "ask_search": "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.",
-        "expired": "expired — search again",
-        "not_authorized": "not authorized",
+        "pick": "🔍 <b>{q}</b> — tap a result to download:",
+        "ask_search": "🔍 Send a song name, e.g. <code>About You 1975</code>, or <code>album Random Access Memories</code>",
+        "expired": "⌛ expired — search again",
+        "not_authorized": "🚫 not authorized",
         "busy": "⏳ queue is full ({n} jobs) — try again in a few minutes",
     },
     "id": {
         "help": (
-            "Kirim link Apple Music (lagu, album, playlist, video musik) dan akan saya unduhkan.\n"
-            "Atau kirim nama lagu untuk mencari: `About You 1975`, `album Random Access Memories`.\n"
-            "Lirik (.lrc) aktif secara default — ubah di /menu; `no lyrics` / `lyrics` untuk override sekali.\n"
-            "/search <nama> — cari lagu, /help — pesan ini"
+            "<b>Pengunduh Apple Music</b>\n"
+            "\n"
+            "🔗 Kirim link — lagu, album, playlist, atau video musik\n"
+            "🔎 Atau kirim judul lagu: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
+            "💬 Lirik (.lrc) aktif — ubah lewat tombol di bawah atau tulis <code>no lyrics</code> / <code>lyrics</code>\n"
+            "\n"
+            "/search &lt;nama&gt; · /help"
         ),
         "search_btn": "🔍 Cari lagu",
         "lyrics_on": "💬 Lirik: AKTIF ✅",
         "lyrics_off": "💬 Lirik: NONAKTIF ❌",
         "help_btn": "ℹ️ Bantuan",
+        "lang_btn": "🌐 Bahasa",
         "choose_lang": "🌐 Pilih bahasa:",
         "queued": "⏳ antre ({n} di depan): {url}",
         "downloading": "⏳ mengunduh {url}",
@@ -105,10 +114,10 @@ STRINGS = {
         "failed": "❌ unduhan gagal (exit {code})\n{out}",
         "search_failed": "❌ pencarian gagal: {e}",
         "no_results": "tidak ada hasil {entity} untuk: {q}",
-        "pick": "🔍 {q} ({entity}) — pilih:",
-        "ask_search": "Kirim nama lagu, mis. `About You 1975`, atau `album Random Access Memories`.",
-        "expired": "kedaluwarsa — cari lagi",
-        "not_authorized": "tidak diizinkan",
+        "pick": "🔍 <b>{q}</b> — pilih untuk mengunduh:",
+        "ask_search": "🔍 Kirim judul lagu, mis. <code>About You 1975</code>, atau <code>album Random Access Memories</code>",
+        "expired": "⌛ kedaluwarsa — cari lagi",
+        "not_authorized": "🚫 tidak diizinkan",
         "busy": "⏳ antrean penuh ({n} job) — coba lagi beberapa menit",
     },
 }
@@ -192,15 +201,19 @@ def api(method: str, params: dict | None = None, files: dict | None = None, time
 def send_text(chat: int, text: str, markup: list | None = None) -> dict:
     r = {}
     for i in range(0, max(len(text), 1), 4000):
-        params = {"chat_id": chat, "text": text[i : i + 4000], "disable_web_page_preview": True}
+        params = {"chat_id": chat, "text": text[i : i + 4000], "parse_mode": "HTML", "disable_web_page_preview": True}
         if markup and i == 0:
             params["reply_markup"] = {"inline_keyboard": markup}
         r = api("sendMessage", params)
     return r
 
 
-def edit_text(chat: int, msg_id: int, text: str) -> None:
-    api("editMessageText", {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True})
+def edit_text(chat: int, msg_id: int, text: str, markup: list | None = None) -> None:
+    params = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "parse_mode": "HTML",
+              "disable_web_page_preview": True}
+    if markup:
+        params["reply_markup"] = {"inline_keyboard": markup}
+    api("editMessageText", params)
 
 
 def gamdl_cmd(*args: str) -> list[str]:
@@ -259,17 +272,17 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
     try:
-        edit_text(chat, status_id, tr(chat, "downloading", url=url))
+        edit_text(chat, status_id, tr(chat, "downloading", url=html.escape(url)))
         try:
             code, out = run_download(chat, url, jobdir, lyrics)
         except Exception as e:  # noqa: BLE001
-            edit_text(chat, status_id, f"❌ {redact(repr(e))}")
+            edit_text(chat, status_id, f"❌ {html.escape(redact(repr(e)))}")
             return
 
         allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
         files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
         if not files:
-            edit_text(chat, status_id, tr(chat, "failed", code=code, out=(redact(out) or "")[-1000:]))
+            edit_text(chat, status_id, tr(chat, "failed", code=code, out=html.escape((redact(out) or "")[-1000:])))
             return
 
         edit_text(chat, status_id, tr(chat, "uploading", n=len(files)))
@@ -280,7 +293,7 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
                 problems.append(f"{f.name}: {err}")
             time.sleep(0.4)
         if problems:
-            edit_text(chat, status_id, tr(chat, "issues", text="\n".join(problems)[-3000:]))
+            edit_text(chat, status_id, tr(chat, "issues", text=html.escape("\n".join(problems)[-3000:])))
         else:
             edit_text(chat, status_id, tr(chat, "done", n=len(files)))
     finally:
@@ -296,7 +309,7 @@ def worker() -> None:
         try:
             handle_job(chat, url, status_id, lyrics)
         except Exception as e:  # noqa: BLE001
-            edit_text(chat, status_id, f"❌ {redact(repr(e))}")
+            edit_text(chat, status_id, f"❌ {html.escape(redact(repr(e)))}")
         finally:
             QUEUE.task_done()
 
@@ -305,7 +318,7 @@ def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
     if QUEUE.qsize() >= MAX_QUEUE:
         send_text(chat, tr(chat, "busy", n=MAX_QUEUE))
         return
-    r = send_text(chat, tr(chat, "queued", n=QUEUE.qsize(), url=url) + (" +lyrics" if lyrics else ""))
+    r = send_text(chat, tr(chat, "queued", n=QUEUE.qsize(), url=html.escape(url)) + (" +lyrics" if lyrics else ""))
     if r.get("ok"):
         QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
 
@@ -363,22 +376,22 @@ def do_search(chat: int, text: str) -> None:
     try:
         results = itunes_search(query, entity)
     except Exception as e:  # noqa: BLE001
-        send_text(chat, tr(chat, "search_failed", e=repr(e)))
+        send_text(chat, tr(chat, "search_failed", e=html.escape(repr(e))))
         return
     rows = search_keyboard(results, entity, lyrics)
     if not rows:
-        send_text(chat, tr(chat, "no_results", entity=entity, q=query))
+        send_text(chat, tr(chat, "no_results", entity=entity, q=html.escape(query)))
         return
-    send_text(chat, tr(chat, "pick", q=query, entity=entity), markup=rows)
+    send_text(chat, tr(chat, "pick", q=html.escape(query)), markup=rows)
 
 
 def menu_keyboard(chat: int) -> list[list[dict]]:
     on = get_lyrics(chat)
     return [
-        [{"text": tr(chat, "search_btn"), "callback_data": "ask:search"}],
-        [{"text": tr(chat, "lyrics_on" if on else "lyrics_off"), "callback_data": "toggle:lyrics"}],
-        [{"text": tr(chat, "help_btn"), "callback_data": "ask:help"}],
-        [{"text": "🌐 Language / Bahasa", "callback_data": "ask:lang"}],
+        [{"text": tr(chat, "search_btn"), "callback_data": "ask:search"},
+         {"text": tr(chat, "lang_btn"), "callback_data": "ask:lang"}],
+        [{"text": tr(chat, "lyrics_on" if on else "lyrics_off"), "callback_data": "toggle:lyrics"},
+         {"text": tr(chat, "help_btn"), "callback_data": "ask:help"}],
     ]
 
 
@@ -406,9 +419,7 @@ def handle_callback(cb: dict) -> None:
             lang = "en"
         set_lang(chat, lang)
         api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": "Bahasa: Indonesia" if lang == "id" else "Language: English"})
-        api("editMessageText", {"chat_id": chat, "message_id": m.get("message_id"), "text": tr(chat, "help"),
-                                "disable_web_page_preview": True,
-                                "reply_markup": {"inline_keyboard": menu_keyboard(chat)}})
+        edit_text(chat, m.get("message_id"), tr(chat, "help"), markup=menu_keyboard(chat))
     elif data.startswith("am:"):
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         entry = RESULTS.pop(data[3:], None)
