@@ -18,6 +18,8 @@ uv run python bot.py
 
 Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted. Include the word `lyrics` in the message to get `.lrc` lyric files uploaded too.
 
+No link? Send a song name (`About You 1975`) or `/search <name>` — bot queries the iTunes Search API and shows buttons; tap one to download. Prefix `album ` to search albums instead (`album Random Access Memories`).
+
 ## Notes
 
 - gamdl config lives in `~/.gamdl/config.yml`; codec priority there (`aac` default, set `alac`/`atmos` for lossless).

@@ -68,3 +68,13 @@ assert bot.scrub("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
 assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")
+
+assert bot.split_query("About You lyrics") == ("About You", "song", True)
+assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album", False)
+fake = [{"trackName": "About You", "artistName": "The 1975",
+         "trackViewUrl": "https://music.apple.com/us/album/about-you/123?i=456&uo=4"}]
+rows = bot.search_keyboard(fake, "song", True)
+assert len(rows) == 1 and rows[0][0]["text"] == "About You — The 1975"
+tok = rows[0][0]["callback_data"][3:]
+assert bot.RESULTS[tok] == ("https://music.apple.com/us/album/about-you/123?i=456", True)
+print("search OK")

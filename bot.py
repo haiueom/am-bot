@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -26,6 +27,8 @@ AUDIO_EXT = {".m4a", ".mp3", ".flac", ".wav", ".aac", ".ogg", ".opus"}
 VIDEO_EXT = {".m4v", ".mp4", ".mov", ".mkv", ".webm"}
 MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
 LYRIC_EXT = {".lrc", ".srt", ".ttml"}
+ITUNES_API = "https://itunes.apple.com/search"
+RESULTS: dict[str, tuple[str, bool]] = {}  # token -> (apple music url, lyrics)
 
 
 def load_env() -> None:
@@ -84,10 +87,13 @@ def api(method: str, params: dict | None = None, files: dict | None = None, time
         return {"ok": False, "description": repr(e)}
 
 
-def send_text(chat: int, text: str) -> dict:
+def send_text(chat: int, text: str, markup: list | None = None) -> dict:
     r = {}
     for i in range(0, max(len(text), 1), 4000):
-        r = api("sendMessage", {"chat_id": chat, "text": text[i : i + 4000], "disable_web_page_preview": True})
+        params = {"chat_id": chat, "text": text[i : i + 4000], "disable_web_page_preview": True}
+        if markup and i == 0:
+            params["reply_markup"] = {"inline_keyboard": markup}
+        r = api("sendMessage", params)
     return r
 
 
@@ -197,14 +203,111 @@ def worker() -> None:
             QUEUE.task_done()
 
 
+def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
+    r = send_text(chat, f"⏳ queued ({QUEUE.qsize()} ahead): {url}" + (" +lyrics" if lyrics else ""))
+    if r.get("ok"):
+        QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
+
+
+def split_query(text: str) -> tuple[str, str, bool]:
+    """('about you', 'song', False) — supports `album <name>` and a `lyrics` word."""
+    q = text.strip()
+    lyrics = bool(re.search(r"\blyrics?\b", q, re.I))
+    q = re.sub(r"\blyrics?\b", "", q, flags=re.I).strip()
+    entity = "song"
+    if q.lower().startswith("album "):
+        entity, q = "album", q[6:].strip()
+    return q, entity, lyrics
+
+
+def itunes_search(query: str, entity: str = "song", limit: int = 8) -> list[dict]:
+    qs = urllib.parse.urlencode({"term": query, "media": "music", "entity": entity, "limit": limit, "country": "US"})
+    req = urllib.request.Request(f"{ITUNES_API}?{qs}", headers={"User-Agent": "am-bot"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r).get("results", [])
+
+
+def search_keyboard(results: list[dict], entity: str, lyrics: bool) -> list[list[dict]]:
+    rows = []
+    for it in results:
+        url = it.get("trackViewUrl") or it.get("collectionViewUrl")
+        if not url:
+            continue
+        label = it.get("trackName") if entity == "song" else it.get("collectionName")
+        artist = it.get("artistName", "")
+        if not label:
+            continue
+        if len(RESULTS) > 2000:
+            RESULTS.clear()
+        tok = uuid.uuid4().hex[:10]
+        RESULTS[tok] = (url.split("&")[0], lyrics)
+        rows.append([{"text": f"{label} — {artist}"[:60], "callback_data": f"am:{tok}"}])
+    return rows
+
+
+def do_search(chat: int, text: str) -> None:
+    query, entity, lyrics = split_query(text)
+    if not query:
+        send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
+        return
+    try:
+        results = itunes_search(query, entity)
+    except Exception as e:  # noqa: BLE001
+        send_text(chat, f"❌ search failed: {e!r}")
+        return
+    rows = search_keyboard(results, entity, lyrics)
+    if not rows:
+        send_text(chat, f"no {entity} results for: {query}")
+        return
+    send_text(chat, f"🔍 {query} ({entity}s) — pick one:", markup=rows)
+
+
 HELP = (
     "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
-    "Add the word `lyrics` to the message to also get .lrc lyric files.\n"
-    "/start /help — this message"
+    "Or send a song name to search: `About You 1975`, `album Random Access Memories`.\n"
+    "Add the word `lyrics` to also get .lrc lyric files.\n"
+    "/search <name> — search songs, /help — this message"
 )
+
+MENU_KEYBOARD = [
+    [{"text": "🔍 Search songs", "callback_data": "ask:search"}],
+    [{"text": "ℹ️ Help", "callback_data": "ask:help"}],
+]
+
+COMMANDS = [
+    {"command": "search", "description": "Search Apple Music songs/albums"},
+    {"command": "help", "description": "How to use this bot"},
+]
+
+
+def handle_callback(cb: dict) -> None:
+    api("answerCallbackQuery", {"callback_query_id": cb["id"]})
+    m = cb.get("message") or {}
+    chat = m.get("chat", {}).get("id")
+    uid = cb.get("from", {}).get("id")
+    if chat is None:
+        return
+    if ALLOW and uid not in ALLOW:
+        send_text(chat, "not authorized")
+        return
+    data = cb.get("data", "")
+    if data.startswith("am:"):
+        entry = RESULTS.pop(data[3:], None)
+        if not entry:
+            send_text(chat, "expired — search again")
+            return
+        url, lyrics = entry
+        enqueue(chat, url, lyrics)
+    elif data == "ask:search":
+        send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
+    elif data == "ask:help":
+        send_text(chat, HELP)
 
 
 def handle_update(u: dict, offset_box: list[int]) -> None:
+    if u.get("callback_query"):
+        handle_callback(u["callback_query"])
+        return
     m = u.get("message") or u.get("edited_message")
     if not m:
         return
@@ -216,22 +319,24 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
     if ALLOW and uid not in ALLOW:
         send_text(chat, "not authorized")
         return
-    if text.startswith(("/start", "/help")):
-        send_text(chat, HELP)
+    if text.startswith(("/start", "/help", "/menu")):
+        send_text(chat, HELP, markup=MENU_KEYBOARD)
+        return
+    if text.startswith("/search"):
+        do_search(chat, text[len("/search") :])
         return
     match = URL_RE.search(text)
     if not match:
-        send_text(chat, HELP)
+        do_search(chat, text)
         return
     url = match.group(0).rstrip(").,;")
     lyrics = bool(re.search(r"\blyric", text.replace(url, " "), re.I))
-    r = send_text(chat, f"⏳ queued ({QUEUE.qsize()} ahead): {url}" + (" +lyrics" if lyrics else ""))
-    if r.get("ok"):
-        QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
+    enqueue(chat, url, lyrics)
 
 
 def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
+    api("setMyCommands", {"commands": COMMANDS})
     threading.Thread(target=worker, daemon=True).start()
     offset_box = [0]
     print("am-bot running", flush=True)

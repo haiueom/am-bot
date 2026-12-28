@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - 2026-12-29
+
+- Menu: bot command list (`/search`, `/help`), `/start` help with inline keyboard, `/menu`.
+- Search: `/search <name>` or plain text → iTunes Search API (songs; `album <name>` for albums) → inline keyboard of results, tap to download. `lyrics` word still honored.
+- Callback query handling for result selection and menu buttons.
+
 ## [0.2.2] - 2026-12-29
 
 - Status message stays static `⏳ downloading <url>` during download; removed the elapsed-seconds progress edits.
