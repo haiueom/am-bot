@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1] - 2026-12-29
+
+- Hide gamdl branding from chat output: progress edits now show `⏳ downloading… Ns` instead of raw gamdl lines; error output scrubbed (`gamdl` → `bot`); help text updated.
+
 ## [0.2.0] - 2026-12-29
 
 - Lyrics option: include the word `lyrics` in the message with the link to also upload lyric sidecars (`.lrc`/`.srt`/`.ttml`). Without it, `--no-lyrics-file` is still passed.

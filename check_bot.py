@@ -64,6 +64,7 @@ assert bot.api("sendMessage", {"chat_id": 1, "text": "hi"})["ok"] is True
 
 print("check_bot OK")
 
+assert bot.scrub("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
 assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")

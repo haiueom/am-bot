@@ -148,16 +148,21 @@ def send_file(chat: int, path: Path) -> str:
     return "" if r.get("ok") else f"upload failed: {r.get('description')}"
 
 
+def scrub(text: str) -> str:
+    return re.sub(r"gamdl", "bot", text, flags=re.I)
+
+
 def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> None:
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
-    state = {"last": 0.0}
+    started = time.time()
+    state = {"last": 0.0, "label": ""}
 
     def on_line(line: str) -> None:
         now = time.time()
-        if now - state["last"] > 6:
+        if now - state["last"] > 8:
             state["last"] = now
-            edit_text(chat, status_id, f"⏳ {line[:300]}")
+            edit_text(chat, status_id, f"⏳ downloading… {int(now - started)}s")
 
     edit_text(chat, status_id, f"⏳ downloading {url}")
     try:
@@ -169,7 +174,7 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
     allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
     files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
     if not files:
-        edit_text(chat, status_id, f"❌ no files downloaded (exit {code})\n{(out or '')[-1500:]}")
+        edit_text(chat, status_id, f"❌ download failed (exit {code})\n{(scrub(out) or '')[-1000:]}")
         shutil.rmtree(jobdir, ignore_errors=True)
         return
 
@@ -202,7 +207,7 @@ def worker() -> None:
 
 
 HELP = (
-    "Send an Apple Music link (song, album, playlist, music video) and I'll download it via gamdl.\n"
+    "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
     "Add the word `lyrics` to the message to also get .lrc lyric files.\n"
     "/start /help — this message"
 )
