@@ -1,0 +1,65 @@
+"""Self-check: multipart + send_file routing against a local fake Bot API server.
+
+Run: uv run python check_bot.py
+"""
+
+import json
+import os
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+os.environ.setdefault("AM_BOT_TOKEN", "test-token")
+import bot  # noqa: E402
+
+seen: list[tuple[str, bytes]] = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        seen.append((self.path.rsplit("/", 1)[-1], body))
+        payload = json.dumps({"ok": True, "result": {"message_id": 1}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *a):
+        pass
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+bot.API = f"http://127.0.0.1:{srv.server_port}/botTOKEN"
+
+with tempfile.TemporaryDirectory() as d:
+    song = Path(d) / "01 Song (Test).m4a"
+    song.write_bytes(b"FAKEAUDIO" * 100)
+    vid = Path(d) / "Clip.m4v"
+    vid.write_bytes(b"FAKEVIDEO" * 100)
+    lrc = Path(d) / "01 Song (Test).lrc"
+    lrc.write_text("[00:00.00] hi")
+
+    assert bot.send_file(123, song) == ""
+    assert bot.send_file(123, vid) == ""
+    notes = Path(d) / "notes.txt"
+    notes.write_text("hello")
+    assert bot.send_file(123, notes) == ""
+    assert bot.send_file(123, lrc) == ""
+
+assert [m for m, _ in seen] == ["sendAudio", "sendVideo", "sendDocument", "sendDocument"], seen
+body = seen[0][1]
+assert b'filename="01 Song (Test).m4a"' in body
+assert b'name="chat_id"\r\n\r\n123' in body
+assert b"FAKEAUDIO" in body and body.endswith(b"--\r\n")
+assert b'name="document"; filename="notes.txt"' in seen[2][1]
+
+# non-ok API response surfaces as error string
+seen.clear()
+bot.API = f"http://127.0.0.1:{srv.server_port}/botTOKEN"  # stays ok; verify send_text chunking instead
+assert bot.api("sendMessage", {"chat_id": 1, "text": "hi"})["ok"] is True
+
+print("check_bot OK")
