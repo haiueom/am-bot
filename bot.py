@@ -31,7 +31,7 @@ LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 ITUNES_API = "https://itunes.apple.com/search"
 MAX_QUEUE = 10
 OFFSET_FILE = BASE / "offset.txt"
-RESULTS: dict[str, tuple[str, bool]] = {}  # token -> (apple music url, lyrics)
+PENDING: dict[int, list[tuple[str, str]]] = {}  # chat -> [(label, apple music url)] from last search
 SETTINGS_FILE = BASE / "settings.json"
 SETTINGS: dict = {}
 if SETTINGS_FILE.exists():
@@ -81,9 +81,9 @@ STRINGS = {
         "failed": "❌ download failed (exit {code})\n{out}",
         "search_failed": "❌ search failed: {e}",
         "no_results": "no {entity} results for: {q}",
-        "pick": "🔍 <b>{q}</b> — tap a result to download:",
+        "pick": "🔍 <b>{q}</b>\n{items}\n\nReply with numbers — e.g. <code>1</code>, <code>1,3,5</code>, <code>1-4</code>",
+        "bad_pick": "❌ pick numbers between 1 and {n}",
         "ask_search": "🔍 Send a song name, e.g. <code>About You 1975</code>, or <code>album Random Access Memories</code>",
-        "expired": "⌛ expired — search again",
         "not_authorized": "🚫 not authorized",
         "busy": "⏳ queue is full ({n} jobs) — try again in a few minutes",
     },
@@ -108,9 +108,9 @@ STRINGS = {
         "failed": "❌ unduhan gagal (exit {code})\n{out}",
         "search_failed": "❌ pencarian gagal: {e}",
         "no_results": "tidak ada hasil {entity} untuk: {q}",
-        "pick": "🔍 <b>{q}</b> — pilih untuk mengunduh:",
+        "pick": "🔍 <b>{q}</b>\n{items}\n\nBalas dengan nomor — mis. <code>1</code>, <code>1,3,5</code>, <code>1-4</code>",
+        "bad_pick": "❌ pilih nomor antara 1 dan {n}",
         "ask_search": "🔍 Kirim judul lagu, mis. <code>About You 1975</code>, atau <code>album Random Access Memories</code>",
-        "expired": "⌛ kedaluwarsa — cari lagi",
         "not_authorized": "🚫 tidak diizinkan",
         "busy": "⏳ antrean penuh ({n} job) — coba lagi beberapa menit",
     },
@@ -333,43 +333,55 @@ def itunes_search(query: str, entity: str = "song", limit: int = 8) -> list[dict
         return json.load(r).get("results", [])
 
 
-def search_keyboard(results: list[dict], entity: str, lyrics: bool) -> list[list[dict]]:
-    rows = []
+def search_items(results: list[dict], entity: str, limit: int = 10) -> list[tuple[str, str]]:
+    items = []
     for it in results:
         url = it.get("trackViewUrl") or it.get("collectionViewUrl")
-        if not url:
-            continue
         label = it.get("trackName") if entity == "song" else it.get("collectionName")
         artist = it.get("artistName", "")
-        if not label:
+        if not url or not label:
             continue
         url = url.split("&")[0]
         if not url.startswith("https://music.apple.com/"):
             continue
-        if len(RESULTS) > 2000:
-            RESULTS.clear()
-        tok = uuid.uuid4().hex[:10]
-        RESULTS[tok] = (url, lyrics)
-        rows.append([{"text": f"{label} — {artist}"[:60], "callback_data": f"am:{tok}"}])
-    return rows
+        items.append((f"{label} — {artist}"[:70], url))
+        if len(items) == limit:
+            break
+    return items
+
+
+def parse_selection(text: str) -> list[int] | None:
+    """'1,3,5' / '1-7' / '4-9' -> 0-based indexes, ordered, deduped; None if not a selection."""
+    t = text.strip()
+    if not re.fullmatch(r"\d+(?:\s*[-,]\s*\d+)*", t):
+        return None
+    nums: list[int] = []
+    for part in re.split(r"\s*,\s*", t):
+        if "-" in part:
+            a, b = sorted(int(x) for x in part.split("-"))
+            nums.extend(range(a, b + 1))
+        else:
+            nums.append(int(part))
+    return [n - 1 for n in dict.fromkeys(nums) if n >= 1]
 
 
 def do_search(chat: int, text: str) -> None:
     query, entity = split_query(text)
-    lyrics = get_lyrics(chat)
     if not query:
         send_text(chat, tr(chat, "ask_search"))
         return
     try:
-        results = itunes_search(query, entity)
+        results = itunes_search(query, entity, limit=10)
     except Exception as e:  # noqa: BLE001
         send_text(chat, tr(chat, "search_failed", e=html.escape(repr(e))))
         return
-    rows = search_keyboard(results, entity, lyrics)
-    if not rows:
+    items = search_items(results, entity)
+    if not items:
         send_text(chat, tr(chat, "no_results", entity=entity, q=html.escape(query)))
         return
-    send_text(chat, tr(chat, "pick", q=html.escape(query)), markup=rows)
+    PENDING[chat] = items
+    lines = "\n".join(f"{i}. {html.escape(label)}" for i, (label, _) in enumerate(items, 1))
+    send_text(chat, tr(chat, "pick", q=html.escape(query), items=lines))
 
 
 COMMANDS = [
@@ -399,14 +411,6 @@ def handle_callback(cb: dict) -> None:
         set_lang(chat, lang)
         api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": "Bahasa: Indonesia" if lang == "id" else "Language: English"})
         edit_text(chat, m.get("message_id"), tr(chat, "help"))
-    elif data.startswith("am:"):
-        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        entry = RESULTS.pop(data[3:], None)
-        if not entry:
-            send_text(chat, tr(chat, "expired"))
-            return
-        url, lyrics = entry
-        enqueue(chat, url, lyrics)
     else:
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
@@ -448,11 +452,24 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         send_text(chat, tr(chat, "help"))
         return
     match = URL_RE.search(text)
-    if not match:
-        do_search(chat, text)
+    if match:
+        url = match.group(0).rstrip(").,;")
+        enqueue(chat, url, get_lyrics(chat))
         return
-    url = match.group(0).rstrip(").,;")
-    enqueue(chat, url, get_lyrics(chat))
+    if chat in PENDING:
+        sel = parse_selection(text)
+        if sel is not None:
+            items = PENDING[chat]
+            picked = [i for i in sel if i < len(items)]
+            if not picked or len(picked) != len(sel):
+                send_text(chat, tr(chat, "bad_pick", n=len(items)))
+                return
+            lyrics = get_lyrics(chat)
+            for i in picked:
+                enqueue(chat, items[i][1], lyrics)
+            PENDING.pop(chat, None)
+            return
+    do_search(chat, text)
 
 
 def main() -> None:

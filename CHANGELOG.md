@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0] - 2026-12-29
+
+Numbered search results:
+
+- Search replies are now an HTML numbered list of up to 10 items (`itunes_search(..., limit=10)` via new `search_items`) instead of inline buttons.
+- Per-chat `PENDING` holds the last list; reply `1`, `1,3,5`, `1-7`, `4-9` (`parse_selection`) queues those items; out-of-range reply `❌ pick numbers between 1 and N` (localized).
+- Removed `RESULTS` tokens, `search_keyboard`, the `am:` callback branch and the `expired` string.
+
 ## [0.9.1] - 2026-12-29
 
 - Lyrics toggled only via `/lyric`: removed per-message `lyrics` / `no lyrics` keyword override (`split_query` now returns `(query, entity)` only) and help text mention.

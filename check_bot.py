@@ -66,7 +66,7 @@ print("check_bot OK")
 
 assert bot.redact("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
 assert bot.redact(f"url /bot{bot.TOKEN}/getMe") == "url /bot***/getMe"
-assert bot.search_keyboard([{"trackName": "x", "artistName": "y", "trackViewUrl": "https://evil.example/x"}], "song", False) == []
+assert bot.search_items([{"trackName": "x", "artistName": "y", "trackViewUrl": "https://evil.example/x"}], "song") == []
 assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")
@@ -93,8 +93,11 @@ with tempfile.TemporaryDirectory() as ld:
 print("i18n OK")
 fake = [{"trackName": "About You", "artistName": "The 1975",
          "trackViewUrl": "https://music.apple.com/us/album/about-you/123?i=456&uo=4"}]
-rows = bot.search_keyboard(fake, "song", True)
-assert len(rows) == 1 and rows[0][0]["text"] == "About You — The 1975"
-tok = rows[0][0]["callback_data"][3:]
-assert bot.RESULTS[tok] == ("https://music.apple.com/us/album/about-you/123?i=456", True)
+items = bot.search_items(fake, "song")
+assert items == [("About You — The 1975", "https://music.apple.com/us/album/about-you/123?i=456")]
+assert bot.parse_selection("1,3,5,6") == [0, 2, 4, 5]
+assert bot.parse_selection("1-7") == [0, 1, 2, 3, 4, 5, 6]
+assert bot.parse_selection("4-9") == [3, 4, 5, 6, 7, 8]
+assert bot.parse_selection("1, 3, 2-4") == [0, 2, 1, 3]
+assert bot.parse_selection("about you") is None and bot.parse_selection("0") == []
 print("search OK")

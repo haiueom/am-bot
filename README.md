@@ -18,9 +18,9 @@ uv run python bot.py
 
 Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted. `.lrc` lyric files are included by default; toggle per chat with `/lyric`.
 
-No link? Send a song name (`About You 1975`) or `/search <name>` — bot queries the iTunes Search API and shows buttons; tap one to download. Prefix `album ` to search albums instead (`album Random Access Memories`).
+No link? Send a song name (`About You 1975`) or `/search <name>` — bot queries the iTunes Search API and replies with a numbered list (up to 10); reply with `1`, `1,3,5` or `1-4` to download the picked items. Prefix `album ` to search albums instead (`album Random Access Memories`).
 
-First contact shows a language picker (🇮🇩 Indonesia / 🇬🇧 English), saved per chat; change it from the `🌐 Language / Bahasa` button in `/menu`.
+First contact shows a language picker (🇮🇩 Indonesia / 🇬🇧 English), saved per chat; change it later with `/lang`.
 
 ## Notes
 
