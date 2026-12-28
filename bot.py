@@ -28,6 +28,8 @@ VIDEO_EXT = {".m4v", ".mp4", ".mov", ".mkv", ".webm"}
 MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
 LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 ITUNES_API = "https://itunes.apple.com/search"
+MAX_QUEUE = 10
+OFFSET_FILE = BASE / "offset.txt"
 RESULTS: dict[str, tuple[str, bool]] = {}  # token -> (apple music url, lyrics)
 SETTINGS_FILE = BASE / "settings.json"
 SETTINGS: dict = {}
@@ -81,6 +83,7 @@ STRINGS = {
         "ask_search": "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.",
         "expired": "expired — search again",
         "not_authorized": "not authorized",
+        "busy": "⏳ queue is full ({n} jobs) — try again in a few minutes",
     },
     "id": {
         "help": (
@@ -106,6 +109,7 @@ STRINGS = {
         "ask_search": "Kirim nama lagu, mis. `About You 1975`, atau `album Random Access Memories`.",
         "expired": "kedaluwarsa — cari lagi",
         "not_authorized": "tidak diizinkan",
+        "busy": "⏳ antrean penuh ({n} job) — coba lagi beberapa menit",
     },
 }
 LANG_KEYBOARD = [
@@ -133,8 +137,18 @@ def load_env() -> None:
 
 load_env()
 TOKEN = os.environ.get("AM_BOT_TOKEN", "").strip()
-ALLOW = {int(x) for x in os.environ.get("AM_BOT_ALLOW", "").replace(" ", "").split(",") if x}
+ALLOW: set[int] = set()
+for _x in os.environ.get("AM_BOT_ALLOW", "").replace(" ", "").split(","):
+    if _x.isdigit():
+        ALLOW.add(int(_x))
 API = f"https://api.telegram.org/bot{TOKEN}"
+
+
+def redact(text: str) -> str:
+    """Mask the bot token and the underlying tool name in any text leaving stdout/chat."""
+    if TOKEN:
+        text = text.replace(TOKEN, "***")
+    return re.sub(r"gamdl", "bot", text, flags=re.I)
 
 if not TOKEN:
     sys.exit("AM_BOT_TOKEN missing: copy .env.example to .env and fill it")
@@ -227,7 +241,7 @@ def run_download(chat: int, url: str, jobdir: Path, lyrics: bool = False) -> tup
 def send_file(chat: int, path: Path) -> str:
     size = path.stat().st_size
     if size > MAX_UPLOAD:
-        return f"too big ({size // (1024 * 1024)}MB > 50MB), kept at {path}"
+        return f"too big ({size // (1024 * 1024)}MB > 50MB), not sent"
     data = path.read_bytes()
     ext = path.suffix.lower()
     method, field = "sendDocument", "document"
@@ -241,39 +255,35 @@ def send_file(chat: int, path: Path) -> str:
     return "" if r.get("ok") else f"upload failed: {r.get('description')}"
 
 
-def scrub(text: str) -> str:
-    return re.sub(r"gamdl", "bot", text, flags=re.I)
-
-
 def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> None:
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
-
-    edit_text(chat, status_id, tr(chat, "downloading", url=url))
     try:
-        code, out = run_download(chat, url, jobdir, lyrics)
-    except Exception as e:  # noqa: BLE001
-        edit_text(chat, status_id, f"❌ {e!r}")
-        return
+        edit_text(chat, status_id, tr(chat, "downloading", url=url))
+        try:
+            code, out = run_download(chat, url, jobdir, lyrics)
+        except Exception as e:  # noqa: BLE001
+            edit_text(chat, status_id, f"❌ {redact(repr(e))}")
+            return
 
-    allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
-    files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
-    if not files:
-        edit_text(chat, status_id, tr(chat, "failed", code=code, out=(scrub(out) or "")[-1000:]))
-        shutil.rmtree(jobdir, ignore_errors=True)
-        return
+        allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
+        files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
+        if not files:
+            edit_text(chat, status_id, tr(chat, "failed", code=code, out=(redact(out) or "")[-1000:]))
+            return
 
-    edit_text(chat, status_id, tr(chat, "uploading", n=len(files)))
-    problems = []
-    for f in files:
-        err = send_file(chat, f)
-        if err:
-            problems.append(f"{f.name}: {err}")
-        time.sleep(0.4)
-    if problems:
-        edit_text(chat, status_id, tr(chat, "issues", text="\n".join(problems)[-3000:]))
-    else:
-        edit_text(chat, status_id, tr(chat, "done", n=len(files)))
+        edit_text(chat, status_id, tr(chat, "uploading", n=len(files)))
+        problems = []
+        for f in files:
+            err = send_file(chat, f)
+            if err:
+                problems.append(f"{f.name}: {err}")
+            time.sleep(0.4)
+        if problems:
+            edit_text(chat, status_id, tr(chat, "issues", text="\n".join(problems)[-3000:]))
+        else:
+            edit_text(chat, status_id, tr(chat, "done", n=len(files)))
+    finally:
         shutil.rmtree(jobdir, ignore_errors=True)
 
 
@@ -286,12 +296,15 @@ def worker() -> None:
         try:
             handle_job(chat, url, status_id, lyrics)
         except Exception as e:  # noqa: BLE001
-            edit_text(chat, status_id, f"❌ {e!r}")
+            edit_text(chat, status_id, f"❌ {redact(repr(e))}")
         finally:
             QUEUE.task_done()
 
 
 def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
+    if QUEUE.qsize() >= MAX_QUEUE:
+        send_text(chat, tr(chat, "busy", n=MAX_QUEUE))
+        return
     r = send_text(chat, tr(chat, "queued", n=QUEUE.qsize(), url=url) + (" +lyrics" if lyrics else ""))
     if r.get("ok"):
         QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
@@ -330,10 +343,13 @@ def search_keyboard(results: list[dict], entity: str, lyrics: bool) -> list[list
         artist = it.get("artistName", "")
         if not label:
             continue
+        url = url.split("&")[0]
+        if not url.startswith("https://music.apple.com/"):
+            continue
         if len(RESULTS) > 2000:
             RESULTS.clear()
         tok = uuid.uuid4().hex[:10]
-        RESULTS[tok] = (url.split("&")[0], lyrics)
+        RESULTS[tok] = (url, lyrics)
         rows.append([{"text": f"{label} — {artist}"[:60], "callback_data": f"am:{tok}"}])
     return rows
 
@@ -424,7 +440,7 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
     if u.get("callback_query"):
         handle_callback(u["callback_query"])
         return
-    m = u.get("message") or u.get("edited_message")
+    m = u.get("message")
     if not m:
         return
     chat = m["chat"]["id"]
@@ -457,22 +473,25 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
 
 def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
+    for stale in WORK.glob("*/*"):  # leftover job dirs from a crashed run
+        shutil.rmtree(stale, ignore_errors=True)
     api("setMyCommands", {"commands": COMMANDS})
     threading.Thread(target=worker, daemon=True).start()
-    offset_box = [0]
+    offset_box = [int(OFFSET_FILE.read_text().strip()) if OFFSET_FILE.exists() and OFFSET_FILE.read_text().strip().isdigit() else 0]
     print("am-bot running", flush=True)
     while True:
         r = api("getUpdates", {"offset": offset_box[0], "timeout": 25}, timeout=45)
         if not r.get("ok"):
-            print("poll error:", r.get("description"), flush=True)
+            print("poll error:", redact(str(r.get("description"))), flush=True)
             time.sleep(3)
             continue
         for u in r.get("result", []):
             offset_box[0] = u["update_id"] + 1
+            OFFSET_FILE.write_text(str(offset_box[0]))
             try:
                 handle_update(u, offset_box)
             except Exception as e:  # noqa: BLE001
-                print("update error:", repr(e), flush=True)
+                print("update error:", redact(repr(e)), flush=True)
 
 
 if __name__ == "__main__":

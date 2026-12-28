@@ -64,7 +64,9 @@ assert bot.api("sendMessage", {"chat_id": 1, "text": "hi"})["ok"] is True
 
 print("check_bot OK")
 
-assert bot.scrub("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
+assert bot.redact("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
+assert bot.redact(f"url /bot{bot.TOKEN}/getMe") == "url /bot***/getMe"
+assert bot.search_keyboard([{"trackName": "x", "artistName": "y", "trackViewUrl": "https://evil.example/x"}], "song", False) == []
 assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")

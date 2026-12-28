@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0] - 2026-12-29
+
+Security / robustness audit pass:
+
+- Queue cap `MAX_QUEUE = 10` with localized "queue is full" reply (public bot spam / disk DoS guard).
+- Job dir always removed in `finally`; stale `.downloads/*/*` cleaned at startup; oversized files no longer report server paths.
+- `redact()` replaces the old `scrub()`: masks the bot token as well as the underlying tool name in all stdout logs and chat errors.
+- `offset.txt` persists the getUpdates offset across restarts (no replay of old links); `edited_message` updates ignored.
+- Search results validated to `https://music.apple.com/` before being stored for download.
+- `AM_BOT_ALLOW` parse skips non-numeric entries instead of crashing.
+
 ## [0.5.0] - 2026-12-29
 
 - Language select (🇮🇩 Indonesia / 🇬🇧 English) shown on first user contact; choice stored per chat in `settings.json` (`lang`), required before any command runs.
