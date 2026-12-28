@@ -47,6 +47,78 @@ def set_lyrics(chat: int, value: bool) -> None:
     SETTINGS_FILE.write_text(json.dumps(SETTINGS, indent=1), encoding="utf-8")
 
 
+def get_lang(chat: int) -> str | None:
+    return SETTINGS.get(str(chat), {}).get("lang")
+
+
+def set_lang(chat: int, lang: str) -> None:
+    SETTINGS.setdefault(str(chat), {})["lang"] = lang
+    SETTINGS_FILE.write_text(json.dumps(SETTINGS, indent=1), encoding="utf-8")
+
+
+STRINGS = {
+    "en": {
+        "help": (
+            "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
+            "Or send a song name to search: `About You 1975`, `album Random Access Memories`.\n"
+            "Lyrics (.lrc) are ON by default — toggle in /menu; `no lyrics` / `lyrics` overrides once.\n"
+            "/search <name> — search songs, /help — this message"
+        ),
+        "search_btn": "🔍 Search songs",
+        "lyrics_on": "💬 Lyrics: ON ✅",
+        "lyrics_off": "💬 Lyrics: OFF ❌",
+        "help_btn": "ℹ️ Help",
+        "choose_lang": "🌐 Choose language:",
+        "queued": "⏳ queued ({n} ahead): {url}",
+        "downloading": "⏳ downloading {url}",
+        "uploading": "📤 uploading {n} file(s)",
+        "done": "✅ done ({n} file(s))",
+        "issues": "⚠️ done with issues:\n{text}",
+        "failed": "❌ download failed (exit {code})\n{out}",
+        "search_failed": "❌ search failed: {e}",
+        "no_results": "no {entity} results for: {q}",
+        "pick": "🔍 {q} ({entity}s) — pick one:",
+        "ask_search": "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.",
+        "expired": "expired — search again",
+        "not_authorized": "not authorized",
+    },
+    "id": {
+        "help": (
+            "Kirim link Apple Music (lagu, album, playlist, video musik) dan akan saya unduhkan.\n"
+            "Atau kirim nama lagu untuk mencari: `About You 1975`, `album Random Access Memories`.\n"
+            "Lirik (.lrc) aktif secara default — ubah di /menu; `no lyrics` / `lyrics` untuk override sekali.\n"
+            "/search <nama> — cari lagu, /help — pesan ini"
+        ),
+        "search_btn": "🔍 Cari lagu",
+        "lyrics_on": "💬 Lirik: AKTIF ✅",
+        "lyrics_off": "💬 Lirik: NONAKTIF ❌",
+        "help_btn": "ℹ️ Bantuan",
+        "choose_lang": "🌐 Pilih bahasa:",
+        "queued": "⏳ antre ({n} di depan): {url}",
+        "downloading": "⏳ mengunduh {url}",
+        "uploading": "📤 mengunggah {n} file",
+        "done": "✅ selesai ({n} file)",
+        "issues": "⚠️ selesai dengan masalah:\n{text}",
+        "failed": "❌ unduhan gagal (exit {code})\n{out}",
+        "search_failed": "❌ pencarian gagal: {e}",
+        "no_results": "tidak ada hasil {entity} untuk: {q}",
+        "pick": "🔍 {q} ({entity}) — pilih:",
+        "ask_search": "Kirim nama lagu, mis. `About You 1975`, atau `album Random Access Memories`.",
+        "expired": "kedaluwarsa — cari lagi",
+        "not_authorized": "tidak diizinkan",
+    },
+}
+LANG_KEYBOARD = [
+    [{"text": "🇮🇩 Indonesia", "callback_data": "lang:id"}, {"text": "🇬🇧 English", "callback_data": "lang:en"}]
+]
+
+
+def tr(chat: int, key: str, **kw) -> str:
+    lang = get_lang(chat) or "en"
+    template = STRINGS.get(lang, STRINGS["en"]).get(key) or STRINGS["en"][key]
+    return template.format(**kw) if kw else template
+
+
 def load_env() -> None:
     p = BASE / ".env"
     if not p.exists():
@@ -177,7 +249,7 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
 
-    edit_text(chat, status_id, f"⏳ downloading {url}")
+    edit_text(chat, status_id, tr(chat, "downloading", url=url))
     try:
         code, out = run_download(chat, url, jobdir, lyrics)
     except Exception as e:  # noqa: BLE001
@@ -187,11 +259,11 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
     allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
     files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
     if not files:
-        edit_text(chat, status_id, f"❌ download failed (exit {code})\n{(scrub(out) or '')[-1000:]}")
+        edit_text(chat, status_id, tr(chat, "failed", code=code, out=(scrub(out) or "")[-1000:]))
         shutil.rmtree(jobdir, ignore_errors=True)
         return
 
-    edit_text(chat, status_id, f"📤 uploading {len(files)} file(s)")
+    edit_text(chat, status_id, tr(chat, "uploading", n=len(files)))
     problems = []
     for f in files:
         err = send_file(chat, f)
@@ -199,9 +271,9 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
             problems.append(f"{f.name}: {err}")
         time.sleep(0.4)
     if problems:
-        edit_text(chat, status_id, "⚠️ done with issues:\n" + "\n".join(problems)[-3000:])
+        edit_text(chat, status_id, tr(chat, "issues", text="\n".join(problems)[-3000:]))
     else:
-        edit_text(chat, status_id, f"✅ done ({len(files)} file(s))")
+        edit_text(chat, status_id, tr(chat, "done", n=len(files)))
         shutil.rmtree(jobdir, ignore_errors=True)
 
 
@@ -220,7 +292,7 @@ def worker() -> None:
 
 
 def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
-    r = send_text(chat, f"⏳ queued ({QUEUE.qsize()} ahead): {url}" + (" +lyrics" if lyrics else ""))
+    r = send_text(chat, tr(chat, "queued", n=QUEUE.qsize(), url=url) + (" +lyrics" if lyrics else ""))
     if r.get("ok"):
         QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
 
@@ -270,35 +342,29 @@ def do_search(chat: int, text: str) -> None:
     query, entity, lyrics_kw = split_query(text)
     lyrics = get_lyrics(chat) if lyrics_kw is None else lyrics_kw
     if not query:
-        send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
+        send_text(chat, tr(chat, "ask_search"))
         return
     try:
         results = itunes_search(query, entity)
     except Exception as e:  # noqa: BLE001
-        send_text(chat, f"❌ search failed: {e!r}")
+        send_text(chat, tr(chat, "search_failed", e=repr(e)))
         return
     rows = search_keyboard(results, entity, lyrics)
     if not rows:
-        send_text(chat, f"no {entity} results for: {query}")
+        send_text(chat, tr(chat, "no_results", entity=entity, q=query))
         return
-    send_text(chat, f"🔍 {query} ({entity}s) — pick one:", markup=rows)
-
-
-HELP = (
-    "Send an Apple Music link (song, album, playlist, music video) and I'll download it.\n"
-    "Or send a song name to search: `About You 1975`, `album Random Access Memories`.\n"
-    "Lyrics (.lrc) are ON by default — toggle in /menu; `no lyrics` / `lyrics` in a message overrides once.\n"
-    "/search <name> — search songs, /help — this message"
-)
+    send_text(chat, tr(chat, "pick", q=query, entity=entity), markup=rows)
 
 
 def menu_keyboard(chat: int) -> list[list[dict]]:
     on = get_lyrics(chat)
     return [
-        [{"text": "🔍 Search songs", "callback_data": "ask:search"}],
-        [{"text": f"💬 Lyrics: {'ON ✅' if on else 'OFF ❌'}", "callback_data": "toggle:lyrics"}],
-        [{"text": "ℹ️ Help", "callback_data": "ask:help"}],
+        [{"text": tr(chat, "search_btn"), "callback_data": "ask:search"}],
+        [{"text": tr(chat, "lyrics_on" if on else "lyrics_off"), "callback_data": "toggle:lyrics"}],
+        [{"text": tr(chat, "help_btn"), "callback_data": "ask:help"}],
+        [{"text": "🌐 Language / Bahasa", "callback_data": "ask:lang"}],
     ]
+
 
 COMMANDS = [
     {"command": "search", "description": "Search Apple Music songs/albums"},
@@ -318,26 +384,40 @@ def handle_callback(cb: dict) -> None:
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         send_text(chat, "not authorized")
         return
-    if data.startswith("am:"):
+    if data.startswith("lang:"):
+        lang = data[5:]
+        if lang not in STRINGS:
+            lang = "en"
+        set_lang(chat, lang)
+        api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": "Bahasa: Indonesia" if lang == "id" else "Language: English"})
+        api("editMessageText", {"chat_id": chat, "message_id": m.get("message_id"), "text": tr(chat, "help"),
+                                "disable_web_page_preview": True,
+                                "reply_markup": {"inline_keyboard": menu_keyboard(chat)}})
+    elif data.startswith("am:"):
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         entry = RESULTS.pop(data[3:], None)
         if not entry:
-            send_text(chat, "expired — search again")
+            send_text(chat, tr(chat, "expired"))
             return
         url, lyrics = entry
         enqueue(chat, url, lyrics)
     elif data == "toggle:lyrics":
         new = not get_lyrics(chat)
         set_lyrics(chat, new)
-        api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": f"Lyrics {'ON' if new else 'OFF'}"})
+        api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": tr(chat, "lyrics_on" if new else "lyrics_off")})
         api("editMessageReplyMarkup", {"chat_id": chat, "message_id": m.get("message_id"),
                                        "reply_markup": {"inline_keyboard": menu_keyboard(chat)}})
     elif data == "ask:search":
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        send_text(chat, "Send a song name, e.g. `About You 1975`, or `album Random Access Memories`.")
+        send_text(chat, tr(chat, "ask_search"))
     elif data == "ask:help":
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        send_text(chat, HELP, markup=menu_keyboard(chat))
+        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
+    elif data == "ask:lang":
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
+        send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
+    else:
+        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
 
 def handle_update(u: dict, offset_box: list[int]) -> None:
@@ -355,8 +435,11 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
     if ALLOW and uid not in ALLOW:
         send_text(chat, "not authorized")
         return
+    if get_lang(chat) is None:
+        send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
+        return
     if text.startswith(("/start", "/help", "/menu")):
-        send_text(chat, HELP, markup=menu_keyboard(chat))
+        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
         return
     if text.startswith("/search"):
         do_search(chat, text[len("/search") :])

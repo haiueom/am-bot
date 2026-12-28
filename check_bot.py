@@ -80,6 +80,17 @@ with tempfile.TemporaryDirectory() as sd:
     assert bot.get_lyrics(42) is False and bot.get_lyrics(43) is True
     assert json.loads(bot.SETTINGS_FILE.read_text())["42"]["lyrics"] is False
 assert "toggle:lyrics" in [b["callback_data"] for row in bot.menu_keyboard(43) for b in row]
+with tempfile.TemporaryDirectory() as ld:
+    bot.SETTINGS_FILE = Path(ld) / "settings.json"
+    bot.SETTINGS.clear()
+    assert bot.get_lang(7) is None
+    bot.set_lang(7, "id")
+    assert bot.get_lang(7) == "id" and bot.get_lang(8) is None
+    assert bot.tr(7, "done", n=3) == "✅ selesai (3 file)"
+    assert bot.tr(8, "done", n=3) == "✅ done (3 file(s))"
+    assert any("Cari lagu" in b["text"] for row in bot.menu_keyboard(7) for b in row)
+    assert set(bot.STRINGS["id"]) == set(bot.STRINGS["en"]), "id/en key mismatch"
+print("i18n OK")
 fake = [{"trackName": "About You", "artistName": "The 1975",
          "trackViewUrl": "https://music.apple.com/us/album/about-you/123?i=456&uo=4"}]
 rows = bot.search_keyboard(fake, "song", True)

@@ -20,6 +20,8 @@ Send the bot any `https://music.apple.com/...` link (song, album, playlist, musi
 
 No link? Send a song name (`About You 1975`) or `/search <name>` — bot queries the iTunes Search API and shows buttons; tap one to download. Prefix `album ` to search albums instead (`album Random Access Memories`).
 
+First contact shows a language picker (🇮🇩 Indonesia / 🇬🇧 English), saved per chat; change it from the `🌐 Language / Bahasa` button in `/menu`.
+
 ## Notes
 
 - gamdl config lives in `~/.gamdl/config.yml`; codec priority there (`aac` default, set `alac`/`atmos` for lossless).

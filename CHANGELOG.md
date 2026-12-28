@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.0] - 2026-12-29
+
+- Language select (🇮🇩 Indonesia / 🇬🇧 English) shown on first user contact; choice stored per chat in `settings.json` (`lang`), required before any command runs.
+- All user-facing strings localized (`STRINGS` en/id): help, menu buttons, statuses, search, errors. `🌐 Language / Bahasa` button added to `/menu` and updates the help message in place.
+
 ## [0.4.0] - 2026-12-29
 
 - Lyrics default ON. Per-chat toggle button `💬 Lyrics: ON/OFF` in /menu keyboard (callback `toggle:lyrics`, label edited in place), persisted in `settings.json` (gitignored).
