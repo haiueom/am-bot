@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.1] - 2026-12-29
+
+- Lyrics toggled only via `/lyric`: removed per-message `lyrics` / `no lyrics` keyword override (`split_query` now returns `(query, entity)` only) and help text mention.
+
 ## [0.9.0] - 2026-12-29
 
 Remove inline menu:

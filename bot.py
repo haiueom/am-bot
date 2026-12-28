@@ -66,7 +66,7 @@ STRINGS = {
             "\n"
             "🔗 Send a link — song, album, playlist or music video\n"
             "🔎 Or send a song name: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
-            "💬 Lyrics (.lrc) are on — /lyric toggles them, or write <code>no lyrics</code> / <code>lyrics</code>\n"
+            "💬 Lyrics (.lrc) on/off — use /lyric\n"
             "\n"
             "/start · /help · /lyric · /lang"
         ),
@@ -93,7 +93,7 @@ STRINGS = {
             "\n"
             "🔗 Kirim link — lagu, album, playlist, atau video musik\n"
             "🔎 Atau kirim judul lagu: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
-            "💬 Lirik (.lrc) aktif — /lyric untuk ubah, atau tulis <code>no lyrics</code> / <code>lyrics</code>\n"
+            "💬 Lirik (.lrc) on/off — pakai /lyric\n"
             "\n"
             "/start · /help · /lyric · /lang"
         ),
@@ -317,20 +317,13 @@ def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
         QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
 
 
-def split_query(text: str) -> tuple[str, str, bool | None]:
-    """('about you', 'song', None) — `album <name>`; `lyrics`/`no lyrics` override the toggle (True/False, else None)."""
+def split_query(text: str) -> tuple[str, str]:
+    """('about you', 'song') — `album <name>` searched as an album instead."""
     q = text.strip()
-    lyrics: bool | None = None
-    if re.search(r"\bno\s+lyrics?\b", q, re.I):
-        lyrics = False
-        q = re.sub(r"\bno\s+lyrics?\b", "", q, flags=re.I).strip()
-    elif re.search(r"\blyrics?\b", q, re.I):
-        lyrics = True
-        q = re.sub(r"\blyrics?\b", "", q, flags=re.I).strip()
     entity = "song"
     if q.lower().startswith("album "):
         entity, q = "album", q[6:].strip()
-    return q, entity, lyrics
+    return q, entity
 
 
 def itunes_search(query: str, entity: str = "song", limit: int = 8) -> list[dict]:
@@ -362,8 +355,8 @@ def search_keyboard(results: list[dict], entity: str, lyrics: bool) -> list[list
 
 
 def do_search(chat: int, text: str) -> None:
-    query, entity, lyrics_kw = split_query(text)
-    lyrics = get_lyrics(chat) if lyrics_kw is None else lyrics_kw
+    query, entity = split_query(text)
+    lyrics = get_lyrics(chat)
     if not query:
         send_text(chat, tr(chat, "ask_search"))
         return
@@ -459,10 +452,7 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         do_search(chat, text)
         return
     url = match.group(0).rstrip(").,;")
-    rest = text.replace(url, " ")
-    lyrics_kw = split_query(rest)[2]
-    lyrics = get_lyrics(chat) if lyrics_kw is None else lyrics_kw
-    enqueue(chat, url, lyrics)
+    enqueue(chat, url, get_lyrics(chat))
 
 
 def main() -> None:

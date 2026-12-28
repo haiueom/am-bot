@@ -71,9 +71,8 @@ assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")
 
-assert bot.split_query("About You lyrics") == ("About You", "song", True)
-assert bot.split_query("About You no lyrics") == ("About You", "song", False)
-assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album", None)
+assert bot.split_query("About You") == ("About You", "song")
+assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album")
 with tempfile.TemporaryDirectory() as sd:
     bot.SETTINGS_FILE = Path(sd) / "settings.json"
     bot.SETTINGS.clear()
