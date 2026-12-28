@@ -63,3 +63,7 @@ bot.API = f"http://127.0.0.1:{srv.server_port}/botTOKEN"  # stays ok; verify sen
 assert bot.api("sendMessage", {"chat_id": 1, "text": "hi"})["ok"] is True
 
 print("check_bot OK")
+
+assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
+assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
+print("lyrics flag OK")

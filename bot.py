@@ -25,6 +25,7 @@ URL_RE = re.compile(r"https?://music\.apple\.com/\S+")
 AUDIO_EXT = {".m4a", ".mp3", ".flac", ".wav", ".aac", ".ogg", ".opus"}
 VIDEO_EXT = {".m4v", ".mp4", ".mov", ".mkv", ".webm"}
 MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
+LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 
 
 def load_env() -> None:
@@ -101,14 +102,20 @@ def gamdl_cmd(*args: str) -> list[str]:
     return [sys.executable, "-m", "gamdl", *args]
 
 
-def run_download(chat: int, url: str, jobdir: Path, on_line) -> tuple[int, str]:
+def build_cmd(url: str, jobdir: Path, lyrics: bool = False) -> list[str]:
     cmd = gamdl_cmd(
         "rip", url,
         "--output-dir", str(jobdir),
         "--no-progress",
-        "--no-lyrics-file",
         "--no-database",
     )
+    if not lyrics:
+        cmd.append("--no-lyrics-file")
+    return cmd
+
+
+def run_download(chat: int, url: str, jobdir: Path, on_line, lyrics: bool = False) -> tuple[int, str]:
+    cmd = build_cmd(url, jobdir, lyrics)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     p = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -141,7 +148,7 @@ def send_file(chat: int, path: Path) -> str:
     return "" if r.get("ok") else f"upload failed: {r.get('description')}"
 
 
-def handle_job(chat: int, url: str, status_id: int) -> None:
+def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> None:
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
     state = {"last": 0.0}
@@ -154,12 +161,13 @@ def handle_job(chat: int, url: str, status_id: int) -> None:
 
     edit_text(chat, status_id, f"⏳ downloading {url}")
     try:
-        code, out = run_download(chat, url, jobdir, on_line)
+        code, out = run_download(chat, url, jobdir, on_line, lyrics)
     except Exception as e:  # noqa: BLE001
         edit_text(chat, status_id, f"❌ {e!r}")
         return
 
-    files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in MEDIA_EXT)
+    allowed = MEDIA_EXT | LYRIC_EXT if lyrics else MEDIA_EXT
+    files = sorted(f for f in jobdir.rglob("*") if f.is_file() and f.suffix.lower() in allowed)
     if not files:
         edit_text(chat, status_id, f"❌ no files downloaded (exit {code})\n{(out or '')[-1500:]}")
         shutil.rmtree(jobdir, ignore_errors=True)
@@ -184,9 +192,9 @@ QUEUE: queue.Queue = queue.Queue()
 
 def worker() -> None:
     while True:
-        chat, url, status_id = QUEUE.get()
+        chat, url, status_id, lyrics = QUEUE.get()
         try:
-            handle_job(chat, url, status_id)
+            handle_job(chat, url, status_id, lyrics)
         except Exception as e:  # noqa: BLE001
             edit_text(chat, status_id, f"❌ {e!r}")
         finally:
@@ -195,6 +203,7 @@ def worker() -> None:
 
 HELP = (
     "Send an Apple Music link (song, album, playlist, music video) and I'll download it via gamdl.\n"
+    "Add the word `lyrics` to the message to also get .lrc lyric files.\n"
     "/start /help — this message"
 )
 
@@ -219,9 +228,10 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         send_text(chat, HELP)
         return
     url = match.group(0).rstrip(").,;")
-    r = send_text(chat, f"⏳ queued ({QUEUE.qsize()} ahead): {url}")
+    lyrics = bool(re.search(r"\blyric", text.replace(url, " "), re.I))
+    r = send_text(chat, f"⏳ queued ({QUEUE.qsize()} ahead): {url}" + (" +lyrics" if lyrics else ""))
     if r.get("ok"):
-        QUEUE.put((chat, url, r["result"]["message_id"]))
+        QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
 
 
 def main() -> None:

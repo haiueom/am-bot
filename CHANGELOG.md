@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.0] - 2026-12-29
+
+- Lyrics option: include the word `lyrics` in the message with the link to also upload lyric sidecars (`.lrc`/`.srt`/`.ttml`). Without it, `--no-lyrics-file` is still passed.
+
 ## [0.1.1] - 2026-12-29
 
 - Bot left public: `AM_BOT_ALLOW` empty in `.env` (whitelist code kept, off by default).

@@ -16,7 +16,7 @@ uv run gamdl auth             # one-time Apple Account sign-in (saved in ~/.gamd
 uv run python bot.py
 ```
 
-Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted.
+Send the bot any `https://music.apple.com/...` link (song, album, playlist, music video). Downloads go to a temp job dir (`.downloads/`), each file is uploaded to the chat, then the temp dir is deleted. Include the word `lyrics` in the message to get `.lrc` lyric files uploaded too.
 
 ## Notes
 
