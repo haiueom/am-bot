@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.2] - 2026-12-29
+
+- Status message stays static `⏳ downloading <url>` during download; removed the elapsed-seconds progress edits.
+
 ## [0.2.1] - 2026-12-29
 
 - Hide gamdl branding from chat output: progress edits now show `⏳ downloading… Ns` instead of raw gamdl lines; error output scrubbed (`gamdl` → `bot`); help text updated.

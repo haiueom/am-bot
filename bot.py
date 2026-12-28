@@ -114,7 +114,7 @@ def build_cmd(url: str, jobdir: Path, lyrics: bool = False) -> list[str]:
     return cmd
 
 
-def run_download(chat: int, url: str, jobdir: Path, on_line, lyrics: bool = False) -> tuple[int, str]:
+def run_download(chat: int, url: str, jobdir: Path, lyrics: bool = False) -> tuple[int, str]:
     cmd = build_cmd(url, jobdir, lyrics)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     p = subprocess.Popen(
@@ -127,7 +127,6 @@ def run_download(chat: int, url: str, jobdir: Path, on_line, lyrics: bool = Fals
         if line:
             tail.append(line)
             tail[:] = tail[-15:]
-            on_line(line)
     return p.wait(), "\n".join(tail)
 
 
@@ -155,18 +154,10 @@ def scrub(text: str) -> str:
 def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> None:
     jobdir = WORK / str(chat) / uuid.uuid4().hex[:8]
     jobdir.mkdir(parents=True, exist_ok=True)
-    started = time.time()
-    state = {"last": 0.0, "label": ""}
-
-    def on_line(line: str) -> None:
-        now = time.time()
-        if now - state["last"] > 8:
-            state["last"] = now
-            edit_text(chat, status_id, f"⏳ downloading… {int(now - started)}s")
 
     edit_text(chat, status_id, f"⏳ downloading {url}")
     try:
-        code, out = run_download(chat, url, jobdir, on_line, lyrics)
+        code, out = run_download(chat, url, jobdir, lyrics)
     except Exception as e:  # noqa: BLE001
         edit_text(chat, status_id, f"❌ {e!r}")
         return
