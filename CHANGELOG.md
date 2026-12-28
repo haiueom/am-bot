@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.10.1] - 2026-12-29
+
+- Blank line between search query header and numbered list (`pick` template, en + id).
+
 ## [0.10.0] - 2026-12-29
 
 Numbered search results:
