@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0] - 2026-12-29
+
+Remove inline menu:
+
+- Dropped the 2×2 button menu (`menu_keyboard`) — help/start now show plain text; all actions live in commands (`/start`, `/help`, `/lyric`, `/lang`).
+- Removed dead callbacks `toggle:lyrics`, `ask:search`, `ask:help`, `ask:lang` and unused `search_btn`/`help_btn`/`lang_btn` strings.
+- Language picker keyboard stays (needed for first-run choice / `/lang`).
+
 ## [0.8.0] - 2026-12-29
 
 Command menu rework:

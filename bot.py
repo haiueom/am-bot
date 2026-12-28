@@ -66,15 +66,12 @@ STRINGS = {
             "\n"
             "🔗 Send a link — song, album, playlist or music video\n"
             "🔎 Or send a song name: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
-            "💬 Lyrics (.lrc) are on — toggle with the button below or write <code>no lyrics</code> / <code>lyrics</code>\n"
+            "💬 Lyrics (.lrc) are on — /lyric toggles them, or write <code>no lyrics</code> / <code>lyrics</code>\n"
             "\n"
             "/start · /help · /lyric · /lang"
         ),
-        "search_btn": "🔍 Search songs",
         "lyrics_on": "💬 Lyrics: ON ✅",
         "lyrics_off": "💬 Lyrics: OFF ❌",
-        "help_btn": "ℹ️ Help",
-        "lang_btn": "🌐 Language",
         "choose_lang": "🌐 Choose language:",
         "queued": "⏳ queued ({n} ahead): {url}",
         "downloading": "⏳ downloading {url}",
@@ -96,15 +93,12 @@ STRINGS = {
             "\n"
             "🔗 Kirim link — lagu, album, playlist, atau video musik\n"
             "🔎 Atau kirim judul lagu: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
-            "💬 Lirik (.lrc) aktif — ubah lewat tombol di bawah atau tulis <code>no lyrics</code> / <code>lyrics</code>\n"
+            "💬 Lirik (.lrc) aktif — /lyric untuk ubah, atau tulis <code>no lyrics</code> / <code>lyrics</code>\n"
             "\n"
             "/start · /help · /lyric · /lang"
         ),
-        "search_btn": "🔍 Cari lagu",
         "lyrics_on": "💬 Lirik: AKTIF ✅",
         "lyrics_off": "💬 Lirik: NONAKTIF ❌",
-        "help_btn": "ℹ️ Bantuan",
-        "lang_btn": "🌐 Bahasa",
         "choose_lang": "🌐 Pilih bahasa:",
         "queued": "⏳ antre ({n} di depan): {url}",
         "downloading": "⏳ mengunduh {url}",
@@ -385,16 +379,6 @@ def do_search(chat: int, text: str) -> None:
     send_text(chat, tr(chat, "pick", q=html.escape(query)), markup=rows)
 
 
-def menu_keyboard(chat: int) -> list[list[dict]]:
-    on = get_lyrics(chat)
-    return [
-        [{"text": tr(chat, "search_btn"), "callback_data": "ask:search"},
-         {"text": tr(chat, "lang_btn"), "callback_data": "ask:lang"}],
-        [{"text": tr(chat, "lyrics_on" if on else "lyrics_off"), "callback_data": "toggle:lyrics"},
-         {"text": tr(chat, "help_btn"), "callback_data": "ask:help"}],
-    ]
-
-
 COMMANDS = [
     {"command": "start", "description": "Start this bot"},
     {"command": "help", "description": "Show help menu"},
@@ -421,7 +405,7 @@ def handle_callback(cb: dict) -> None:
             lang = "en"
         set_lang(chat, lang)
         api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": "Bahasa: Indonesia" if lang == "id" else "Language: English"})
-        edit_text(chat, m.get("message_id"), tr(chat, "help"), markup=menu_keyboard(chat))
+        edit_text(chat, m.get("message_id"), tr(chat, "help"))
     elif data.startswith("am:"):
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
         entry = RESULTS.pop(data[3:], None)
@@ -430,21 +414,6 @@ def handle_callback(cb: dict) -> None:
             return
         url, lyrics = entry
         enqueue(chat, url, lyrics)
-    elif data == "toggle:lyrics":
-        new = not get_lyrics(chat)
-        set_lyrics(chat, new)
-        api("answerCallbackQuery", {"callback_query_id": cb["id"], "text": tr(chat, "lyrics_on" if new else "lyrics_off")})
-        api("editMessageReplyMarkup", {"chat_id": chat, "message_id": m.get("message_id"),
-                                       "reply_markup": {"inline_keyboard": menu_keyboard(chat)}})
-    elif data == "ask:search":
-        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        send_text(chat, tr(chat, "ask_search"))
-    elif data == "ask:help":
-        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
-    elif data == "ask:lang":
-        api("answerCallbackQuery", {"callback_query_id": cb["id"]})
-        send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
     else:
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
@@ -469,12 +438,12 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         return
     cmd = text.split()[0].split("@")[0].lower()
     if cmd in ("/start", "/help", "/menu"):
-        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
+        send_text(chat, tr(chat, "help"))
         return
     if cmd == "/lyric":
         new = not get_lyrics(chat)
         set_lyrics(chat, new)
-        send_text(chat, tr(chat, "lyrics_on" if new else "lyrics_off"), markup=menu_keyboard(chat))
+        send_text(chat, tr(chat, "lyrics_on" if new else "lyrics_off"))
         return
     if cmd == "/lang":
         send_text(chat, tr(chat, "choose_lang"), markup=LANG_KEYBOARD)
@@ -483,7 +452,7 @@ def handle_update(u: dict, offset_box: list[int]) -> None:
         do_search(chat, text[len(cmd) :])
         return
     if cmd.startswith("/"):
-        send_text(chat, tr(chat, "help"), markup=menu_keyboard(chat))
+        send_text(chat, tr(chat, "help"))
         return
     match = URL_RE.search(text)
     if not match:
