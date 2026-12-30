@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.13.0] - 2026-12-29
+
+- Added bulk download: multiple Apple Music links in one message (or `/bulk <links>`), deduped and capped at 10 per message.
+- Added `dploy.config.yml` example for dploy + PM2 deployment.
+
 ## [0.12.2] - 2026-12-29
 
 - Added `example.env` (renamed from `.env.example`) and `ecosystem.config.js` deployment example (dploy + PM2, placeholders for site user/domain).

@@ -68,6 +68,9 @@ print("check_bot OK")
 assert bot.redact("Gamdl 5.0\nUsing gamdl") == "bot 5.0\nUsing bot"
 assert bot.redact(f"url /bot{bot.TOKEN}/getMe") == "url /bot***/getMe"
 assert bot.search_items([{"trackName": "x", "artistName": "y", "trackViewUrl": "https://evil.example/x"}], "song") == []
+assert bot.extract_urls(
+    "https://music.apple.com/us/song/a?i=1). https://music.apple.com/us/album/b\nhttps://music.apple.com/us/song/a?i=1"
+) == ["https://music.apple.com/us/song/a?i=1", "https://music.apple.com/us/album/b"]
 assert "--no-lyrics-file" in bot.build_cmd("u", Path("d"))
 assert "--no-lyrics-file" not in bot.build_cmd("u", Path("d"), lyrics=True)
 print("lyrics flag OK")

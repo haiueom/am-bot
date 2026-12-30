@@ -1,0 +1,14 @@
+# Example dploy config for am-bot (deploy with PM2).
+# Copy to ~/.dploy/config.yml on the server and replace <site-user>/<domain>.
+# Secrets belong in ~/.dploy/overlays/.env (chmod 600), not here.
+project:
+  git_repository: 'https://github.com/haiueom/am-bot.git'
+  deploy:
+    directory: '/home/<site-user>/htdocs/<domain>'
+    shared_directories:
+      - 'state'   # needed for SQLite fallback; harmless when MySQL env is set
+    before_commands:
+      - 'cd {release_directory} && /home/<site-user>/.local/bin/uv sync --frozen'
+      - 'chmod 600 {release_directory}/.env'
+    after_commands:
+      - 'cd {release_directory} && pm2 startOrReload /home/<site-user>/htdocs/<domain>/shared/ecosystem.config.js --update-env'

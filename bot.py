@@ -445,6 +445,16 @@ def search_items(results: list[dict], entity: str, limit: int = 10) -> list[tupl
     return items
 
 
+def extract_urls(text: str) -> list[str]:
+    """Apple Music links in message order, deduped; accepts multiple links per message."""
+    urls: list[str] = []
+    for raw in URL_RE.findall(text):
+        url = raw.rstrip(").,;!\"'")
+        if url and url not in urls:
+            urls.append(url)
+    return urls
+
+
 def parse_selection(text: str) -> list[int] | None:
     """'1,3,5' / '1-7' / '4-9' -> 0-based indexes, ordered, deduped; None if not a selection."""
     t = text.strip()
@@ -484,6 +494,7 @@ COMMANDS = [
     {"command": "help", "description": "Show help menu"},
     {"command": "lyric", "description": "Toggle lyrics on/off"},
     {"command": "lang", "description": "Change language"},
+    {"command": "bulk", "description": "Download multiple links"},
 ]
 
 
@@ -543,13 +554,23 @@ def handle_update(u: dict) -> None:
     if cmd == "/search":
         do_search(chat, text[len(cmd) :])
         return
+    if cmd == "/bulk":
+        urls = extract_urls(text)
+        if not urls:
+            send_text(chat, tr(chat, "help"))
+            return
+        lyrics = get_lyrics(chat)
+        for url in urls[:MAX_QUEUE]:
+            enqueue(chat, url, lyrics)
+        return
     if cmd.startswith("/"):
         send_text(chat, tr(chat, "help"))
         return
-    match = URL_RE.search(text)
-    if match:
-        url = match.group(0).rstrip(").,;")
-        enqueue(chat, url, get_lyrics(chat))
+    urls = extract_urls(text)
+    if urls:
+        lyrics = get_lyrics(chat)
+        for url in urls[:MAX_QUEUE]:
+            enqueue(chat, url, lyrics)
         return
     if chat in PENDING:
         sel = parse_selection(text)
