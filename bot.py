@@ -249,7 +249,7 @@ def redact(text: str) -> str:
     return re.sub(r"gamdl", "bot", text, flags=re.I)
 
 if not TOKEN:
-    sys.exit("AM_BOT_TOKEN missing: copy .env.example to .env and fill it")
+    sys.exit("AM_BOT_TOKEN missing: copy example.env to .env and fill it")
 
 
 def _multipart(fields: dict, files: dict) -> tuple[bytes, str]:

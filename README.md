@@ -6,7 +6,7 @@ Telegram bot that downloads Apple Music songs, albums, playlists and music video
 
 ```sh
 uv sync
-cp .env.example .env          # fill AM_BOT_TOKEN from @BotFather (+ optional AM_BOT_ALLOW user IDs)
+cp example.env .env          # fill AM_BOT_TOKEN from @BotFather (+ optional AM_BOT_ALLOW user IDs)
 uv run gamdl auth             # one-time Apple Account sign-in (saved in ~/.gamdl)
 ```
 

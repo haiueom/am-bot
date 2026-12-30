@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.12.2] - 2026-12-29
+
+- Added `example.env` (renamed from `.env.example`) and `ecosystem.config.js` deployment example (dploy + PM2, placeholders for site user/domain).
+
 ## [0.12.1] - 2026-12-29
 
 - Download work dir defaults to `/tmp/am-bot` (`$TMPDIR/am-bot`, overridable via `AM_BOT_WORKDIR`) instead of `<bot-dir>/.downloads`; isolated subdir keeps startup stale-job cleanup from touching other `/tmp` content.
