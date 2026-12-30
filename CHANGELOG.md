@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.11.0] - 2026-12-29
+
+- State moved from `settings.json` + `offset.txt` to SQLite (`state/state.db`, tables `settings` and `kv`); `AM_BOT_STATE_DIR` overrides the directory. Old JSON/text files are no longer read.
+
 ## [0.10.1] - 2026-12-29
 
 - Blank line between search query header and numbered list (`pick` template, en + id).

@@ -10,6 +10,7 @@ import os
 import queue
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -30,33 +32,63 @@ MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
 LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 ITUNES_API = "https://itunes.apple.com/search"
 MAX_QUEUE = 10
-OFFSET_FILE = BASE / "offset.txt"
 PENDING: dict[int, list[tuple[str, str]]] = {}  # chat -> [(label, apple music url)] from last search
-SETTINGS_FILE = BASE / "settings.json"
-SETTINGS: dict = {}
-if SETTINGS_FILE.exists():
-    try:
-        SETTINGS = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        SETTINGS = {}
+STATE_DIR = Path(os.environ.get("AM_BOT_STATE_DIR") or BASE / "state")
+DB_FILE = STATE_DIR / "state.db"
+
+
+def db() -> sqlite3.Connection:
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_FILE, timeout=5, isolation_level=None)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE IF NOT EXISTS settings (chat INTEGER PRIMARY KEY, lyrics INTEGER NOT NULL DEFAULT 1, lang TEXT)")
+    con.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    return con
 
 
 def get_lyrics(chat: int) -> bool:
-    return bool(SETTINGS.get(str(chat), {}).get("lyrics", True))
+    with closing(db()) as con:
+        row = con.execute("SELECT lyrics FROM settings WHERE chat = ?", (chat,)).fetchone()
+    return True if row is None else bool(row[0])
 
 
 def set_lyrics(chat: int, value: bool) -> None:
-    SETTINGS.setdefault(str(chat), {})["lyrics"] = value
-    SETTINGS_FILE.write_text(json.dumps(SETTINGS, indent=1), encoding="utf-8")
+    with closing(db()) as con:
+        con.execute(
+            "INSERT INTO settings (chat, lyrics) VALUES (?, ?) "
+            "ON CONFLICT(chat) DO UPDATE SET lyrics = excluded.lyrics",
+            (chat, int(value)),
+        )
 
 
 def get_lang(chat: int) -> str | None:
-    return SETTINGS.get(str(chat), {}).get("lang")
+    with closing(db()) as con:
+        row = con.execute("SELECT lang FROM settings WHERE chat = ?", (chat,)).fetchone()
+    return row[0] if row else None
 
 
 def set_lang(chat: int, lang: str) -> None:
-    SETTINGS.setdefault(str(chat), {})["lang"] = lang
-    SETTINGS_FILE.write_text(json.dumps(SETTINGS, indent=1), encoding="utf-8")
+    with closing(db()) as con:
+        con.execute(
+            "INSERT INTO settings (chat, lang) VALUES (?, ?) "
+            "ON CONFLICT(chat) DO UPDATE SET lang = excluded.lang",
+            (chat, lang),
+        )
+
+
+def get_offset() -> int:
+    with closing(db()) as con:
+        row = con.execute("SELECT value FROM kv WHERE key = 'offset'").fetchone()
+    return int(row[0]) if row and row[0].isdigit() else 0
+
+
+def set_offset(value: int) -> None:
+    with closing(db()) as con:
+        con.execute(
+            "INSERT INTO kv (key, value) VALUES ('offset', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(value),),
+        )
 
 
 STRINGS = {
@@ -415,7 +447,7 @@ def handle_callback(cb: dict) -> None:
         api("answerCallbackQuery", {"callback_query_id": cb["id"]})
 
 
-def handle_update(u: dict, offset_box: list[int]) -> None:
+def handle_update(u: dict) -> None:
     if u.get("callback_query"):
         handle_callback(u["callback_query"])
         return
@@ -478,19 +510,19 @@ def main() -> None:
         shutil.rmtree(stale, ignore_errors=True)
     api("setMyCommands", {"commands": COMMANDS})
     threading.Thread(target=worker, daemon=True).start()
-    offset_box = [int(OFFSET_FILE.read_text().strip()) if OFFSET_FILE.exists() and OFFSET_FILE.read_text().strip().isdigit() else 0]
+    offset = get_offset()
     print("am-bot running", flush=True)
     while True:
-        r = api("getUpdates", {"offset": offset_box[0], "timeout": 25}, timeout=45)
+        r = api("getUpdates", {"offset": offset, "timeout": 25}, timeout=45)
         if not r.get("ok"):
             print("poll error:", redact(str(r.get("description"))), flush=True)
             time.sleep(3)
             continue
         for u in r.get("result", []):
-            offset_box[0] = u["update_id"] + 1
-            OFFSET_FILE.write_text(str(offset_box[0]))
+            offset = u["update_id"] + 1
+            set_offset(offset)
             try:
-                handle_update(u, offset_box)
+                handle_update(u)
             except Exception as e:  # noqa: BLE001
                 print("update error:", redact(repr(e)), flush=True)
 

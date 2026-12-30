@@ -27,7 +27,7 @@ First contact shows a language picker (🇮🇩 Indonesia / 🇬🇧 English), s
 - gamdl config lives in `~/.gamdl/config.yml`; codec priority there (`aac` default, set `alac`/`atmos` for lossless).
 - Files over 50MB (Bot API limit) are not uploaded; job dirs are always deleted after the job.
 - Jobs run one at a time in a single worker thread; queue is capped at 10 pending jobs.
-- `.env` holds the bot token and is gitignored — never commit it. Per-chat settings live in gitignored `settings.json`, poll offset in `offset.txt`.
+- `.env` holds the bot token and is gitignored — never commit it. Per-chat settings and poll offset live in SQLite at `state/state.db` (gitignored; `AM_BOT_STATE_DIR` overrides the directory).
 - Check: `uv run python check_bot.py`
 
 ## Versioning

@@ -74,20 +74,27 @@ print("lyrics flag OK")
 assert bot.split_query("About You") == ("About You", "song")
 assert bot.split_query("album Random Access Memories") == ("Random Access Memories", "album")
 with tempfile.TemporaryDirectory() as sd:
-    bot.SETTINGS_FILE = Path(sd) / "settings.json"
-    bot.SETTINGS.clear()
+    bot.DB_FILE = Path(sd) / "state.db"
     assert bot.get_lyrics(42) is True  # default ON
+    assert bot.get_offset() == 0
+    bot.set_offset(12345)
+    assert bot.get_offset() == 12345
     bot.set_lyrics(42, False)
     assert bot.get_lyrics(42) is False and bot.get_lyrics(43) is True
-    assert json.loads(bot.SETTINGS_FILE.read_text())["42"]["lyrics"] is False
+    bot.set_offset(12346)
+    assert bot.get_offset() == 12346
 with tempfile.TemporaryDirectory() as ld:
-    bot.SETTINGS_FILE = Path(ld) / "settings.json"
-    bot.SETTINGS.clear()
+    bot.DB_FILE = Path(ld) / "state.db"
     assert bot.get_lang(7) is None
     bot.set_lang(7, "id")
     assert bot.get_lang(7) == "id" and bot.get_lang(8) is None
+    assert bot.get_lyrics(7) is True
+    bot.set_lyrics(7, False)
+    assert bot.get_lang(7) == "id" and bot.get_lyrics(7) is False
     assert bot.tr(7, "done", n=3) == "✅ selesai (3 file)"
     assert bot.tr(8, "done", n=3) == "✅ done (3 file(s))"
+    bot.set_lang(7, "en")
+    assert bot.get_lang(7) == "en" and bot.get_lyrics(7) is False
     assert [b["callback_data"] for row in bot.LANG_KEYBOARD for b in row] == ["lang:id", "lang:en"]
     assert set(bot.STRINGS["id"]) == set(bot.STRINGS["en"]), "id/en key mismatch"
 print("i18n OK")

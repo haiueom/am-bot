@@ -1,5 +1,6 @@
 .venv/
 .downloads/
+state/
 .env
 settings.json
 offset.txt
