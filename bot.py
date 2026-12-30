@@ -50,7 +50,9 @@ VIDEO_EXT = {".m4v", ".mp4", ".mov", ".mkv", ".webm"}
 MEDIA_EXT = AUDIO_EXT | VIDEO_EXT
 LYRIC_EXT = {".lrc", ".srt", ".ttml"}
 ITUNES_API = "https://itunes.apple.com/search"
-MAX_QUEUE = 10
+MAX_QUEUE = 25
+MAX_BULK = 5
+MAX_PER_USER = 5
 PENDING: dict[int, list[tuple[str, str]]] = {}  # chat -> [(label, apple music url)] from last search
 STATE_DIR = Path(os.environ.get("AM_BOT_STATE_DIR") or BASE / "state")
 DB_FILE = STATE_DIR / "state.db"
@@ -176,7 +178,7 @@ STRINGS = {
             "🔎 Or send a song name: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
             "💬 Lyrics (.lrc) on/off — use /lyric\n"
             "\n"
-            "/start · /help · /lyric · /lang"
+            "/start · /help · /lyric · /lang · /bulk"
         ),
         "lyrics_on": "💬 Lyrics: ON ✅",
         "lyrics_off": "💬 Lyrics: OFF ❌",
@@ -194,6 +196,8 @@ STRINGS = {
         "ask_search": "🔍 Send a song name, e.g. <code>About You 1975</code>, or <code>album Random Access Memories</code>",
         "not_authorized": "🚫 not authorized",
         "busy": "⏳ queue is full ({n} jobs) — try again in a few minutes",
+        "user_busy": "⏳ you already have {n} jobs in progress — wait for one to finish",
+        "bulk_cap": "⚠️ only the first {n} links are processed (max {n} per message)",
     },
     "id": {
         "help": (
@@ -203,7 +207,7 @@ STRINGS = {
             "🔎 Atau kirim judul lagu: <code>About You 1975</code> · album: <code>album Random Access Memories</code>\n"
             "💬 Lirik (.lrc) on/off — pakai /lyric\n"
             "\n"
-            "/start · /help · /lyric · /lang"
+            "/start · /help · /lyric · /lang · /bulk"
         ),
         "lyrics_on": "💬 Lirik: AKTIF ✅",
         "lyrics_off": "💬 Lirik: NONAKTIF ❌",
@@ -221,6 +225,8 @@ STRINGS = {
         "ask_search": "🔍 Kirim judul lagu, mis. <code>About You 1975</code>, atau <code>album Random Access Memories</code>",
         "not_authorized": "🚫 tidak diizinkan",
         "busy": "⏳ antrean penuh ({n} job) — coba lagi beberapa menit",
+        "user_busy": "⏳ kamu sudah punya {n} job berjalan — tunggu salah satu selesai",
+        "bulk_cap": "⚠️ hanya {n} link pertama diproses (maks {n} per pesan)",
     },
 }
 LANG_KEYBOARD = [
@@ -390,6 +396,8 @@ def handle_job(chat: int, url: str, status_id: int, lyrics: bool = False) -> Non
 
 
 QUEUE: queue.Queue = queue.Queue()
+CHAT_JOBS: dict[int, int] = {}  # chat -> queued + currently running jobs
+CHAT_JOBS_LOCK = threading.Lock()
 
 
 def worker() -> None:
@@ -400,16 +408,41 @@ def worker() -> None:
         except Exception as e:  # noqa: BLE001
             edit_text(chat, status_id, f"❌ {html.escape(redact(repr(e)))}")
         finally:
+            with CHAT_JOBS_LOCK:
+                n = CHAT_JOBS.get(chat, 1) - 1
+                if n > 0:
+                    CHAT_JOBS[chat] = n
+                else:
+                    CHAT_JOBS.pop(chat, None)
             QUEUE.task_done()
 
 
-def enqueue(chat: int, url: str, lyrics: bool = False) -> None:
-    if QUEUE.qsize() >= MAX_QUEUE:
+def enqueue(chat: int, url: str, lyrics: bool = False) -> bool:
+    with CHAT_JOBS_LOCK:
+        user_full = CHAT_JOBS.get(chat, 0) >= MAX_PER_USER
+        queue_full = QUEUE.qsize() >= MAX_QUEUE
+    if user_full:
+        send_text(chat, tr(chat, "user_busy", n=MAX_PER_USER))
+        return False
+    if queue_full:
         send_text(chat, tr(chat, "busy", n=MAX_QUEUE))
-        return
+        return False
     r = send_text(chat, tr(chat, "queued", n=QUEUE.qsize(), url=html.escape(url)) + (" +lyrics" if lyrics else ""))
-    if r.get("ok"):
-        QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
+    if not r.get("ok"):
+        return False
+    with CHAT_JOBS_LOCK:
+        CHAT_JOBS[chat] = CHAT_JOBS.get(chat, 0) + 1
+    QUEUE.put((chat, url, r["result"]["message_id"], lyrics))
+    return True
+
+
+def enqueue_bulk(chat: int, urls: list[str]) -> None:
+    if len(urls) > MAX_BULK:
+        send_text(chat, tr(chat, "bulk_cap", n=MAX_BULK))
+        urls = urls[:MAX_BULK]
+    lyrics = get_lyrics(chat)
+    for url in urls:
+        enqueue(chat, url, lyrics)
 
 
 def split_query(text: str) -> tuple[str, str]:
@@ -559,18 +592,14 @@ def handle_update(u: dict) -> None:
         if not urls:
             send_text(chat, tr(chat, "help"))
             return
-        lyrics = get_lyrics(chat)
-        for url in urls[:MAX_QUEUE]:
-            enqueue(chat, url, lyrics)
+        enqueue_bulk(chat, urls)
         return
     if cmd.startswith("/"):
         send_text(chat, tr(chat, "help"))
         return
     urls = extract_urls(text)
     if urls:
-        lyrics = get_lyrics(chat)
-        for url in urls[:MAX_QUEUE]:
-            enqueue(chat, url, lyrics)
+        enqueue_bulk(chat, urls)
         return
     if chat in PENDING:
         sel = parse_selection(text)

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.1] - 2026-12-29
+
+- Queue limits: default global `MAX_QUEUE` raised to 25, new per-user cap `MAX_PER_USER = 5` (queued + running), bulk message cap `MAX_BULK = 5`; notice sent when links are truncated or user limit reached.
+
 ## [0.13.0] - 2026-12-29
 
 - Added bulk download: multiple Apple Music links in one message (or `/bulk <links>`), deduped and capped at 10 per message.

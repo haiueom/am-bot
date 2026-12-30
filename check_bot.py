@@ -111,4 +111,15 @@ assert bot.parse_selection("1-7") == [0, 1, 2, 3, 4, 5, 6]
 assert bot.parse_selection("4-9") == [3, 4, 5, 6, 7, 8]
 assert bot.parse_selection("1, 3, 2-4") == [0, 2, 1, 3]
 assert bot.parse_selection("about you") is None and bot.parse_selection("0") == []
+assert (bot.MAX_QUEUE, bot.MAX_BULK, bot.MAX_PER_USER) == (25, 5, 5)
+bot.QUEUE = bot.queue.Queue()
+bot.CHAT_JOBS.clear()
+sent: list[tuple[int, str]] = []
+bot.send_text = lambda chat, text, markup=None: (sent.append((chat, text)) or {"ok": True, "result": {"message_id": 1}})
+for i in range(6):
+    bot.enqueue(1, f"https://music.apple.com/us/song/{i}", False)
+assert bot.QUEUE.qsize() == 5 and bot.CHAT_JOBS[1] == 5
+assert "5 jobs in progress" in sent[-1][1]
+bot.enqueue(2, "https://music.apple.com/us/song/x", False)
+assert bot.QUEUE.qsize() == 6
 print("search OK")
