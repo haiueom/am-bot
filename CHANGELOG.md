@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.12.0] - 2026-12-29
+
+- Optional MySQL/MariaDB backend via `pymysql`: set `AM_BOT_DB_HOST`, `AM_BOT_DB_PORT`, `AM_BOT_DB_NAME`, `AM_BOT_DB_USER`, `AM_BOT_DB_PASSWORD` (env or `.env`); without a db name it falls back to SQLite `state/state.db`. Tables `settings(chat, lyrics, lang)` and `kv(k, v)` are created automatically. `.env` is now loaded before state/work paths so `.env` can configure them.
+
 ## [0.11.0] - 2026-12-29
 
 - State moved from `settings.json` + `offset.txt` to SQLite (`state/state.db`, tables `settings` and `kv`); `AM_BOT_STATE_DIR` overrides the directory. Old JSON/text files are no longer read.

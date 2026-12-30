@@ -22,7 +22,25 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
+import pymysql
+
 BASE = Path(__file__).resolve().parent
+
+
+def load_env() -> None:
+    p = BASE / ".env"
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
+
+load_env()
+
 WORK = Path(os.environ.get("AM_BOT_WORKDIR") or BASE / ".downloads")
 MAX_UPLOAD = 49 * 1024 * 1024  # Bot API cloud upload cap is 50MB
 URL_RE = re.compile(r"https?://music\.apple\.com/\S+")
@@ -35,26 +53,73 @@ MAX_QUEUE = 10
 PENDING: dict[int, list[tuple[str, str]]] = {}  # chat -> [(label, apple music url)] from last search
 STATE_DIR = Path(os.environ.get("AM_BOT_STATE_DIR") or BASE / "state")
 DB_FILE = STATE_DIR / "state.db"
+DB_HOST = os.environ.get("AM_BOT_DB_HOST", "127.0.0.1").strip() or "127.0.0.1"
+DB_PORT = int(os.environ.get("AM_BOT_DB_PORT") or 3306)
+DB_NAME = os.environ.get("AM_BOT_DB_NAME", "").strip()
+DB_USER = os.environ.get("AM_BOT_DB_USER", "").strip()
+DB_PASSWORD = os.environ.get("AM_BOT_DB_PASSWORD", "")
+USE_MYSQL = bool(DB_NAME)
 
 
-def db() -> sqlite3.Connection:
+def db():
+    if USE_MYSQL:
+        con = pymysql.connect(
+            host=DB_HOST,
+            port=DB_PORT,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            database=DB_NAME,
+            charset="utf8mb4",
+            autocommit=True,
+        )
+        with con.cursor() as cur:
+            cur.execute("CREATE TABLE IF NOT EXISTS settings (chat BIGINT PRIMARY KEY, lyrics TINYINT NOT NULL DEFAULT 1, lang VARCHAR(8))")
+            cur.execute("CREATE TABLE IF NOT EXISTS kv (k VARCHAR(64) PRIMARY KEY, v TEXT NOT NULL)")
+        return con
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_FILE, timeout=5, isolation_level=None)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("CREATE TABLE IF NOT EXISTS settings (chat INTEGER PRIMARY KEY, lyrics INTEGER NOT NULL DEFAULT 1, lang TEXT)")
-    con.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
     return con
 
 
-def get_lyrics(chat: int) -> bool:
+def _q(sql: str) -> str:
+    return sql.replace("?", "%s") if USE_MYSQL else sql
+
+
+def fetchone(sql: str, params: tuple = ()):
     with closing(db()) as con:
-        row = con.execute("SELECT lyrics FROM settings WHERE chat = ?", (chat,)).fetchone()
+        if USE_MYSQL:
+            with con.cursor() as cur:
+                cur.execute(_q(sql), params)
+                return cur.fetchone()
+        return con.execute(_q(sql), params).fetchone()
+
+
+def execute(sql: str, params: tuple = ()) -> None:
+    with closing(db()) as con:
+        if USE_MYSQL:
+            with con.cursor() as cur:
+                cur.execute(_q(sql), params)
+        else:
+            con.execute(_q(sql), params)
+
+
+def get_lyrics(chat: int) -> bool:
+    row = fetchone("SELECT lyrics FROM settings WHERE chat = ?", (chat,))
     return True if row is None else bool(row[0])
 
 
 def set_lyrics(chat: int, value: bool) -> None:
-    with closing(db()) as con:
-        con.execute(
+    if USE_MYSQL:
+        execute(
+            "INSERT INTO settings (chat, lyrics) VALUES (?, ?) "
+            "ON DUPLICATE KEY UPDATE lyrics = VALUES(lyrics)",
+            (chat, int(value)),
+        )
+    else:
+        execute(
             "INSERT INTO settings (chat, lyrics) VALUES (?, ?) "
             "ON CONFLICT(chat) DO UPDATE SET lyrics = excluded.lyrics",
             (chat, int(value)),
@@ -62,14 +127,19 @@ def set_lyrics(chat: int, value: bool) -> None:
 
 
 def get_lang(chat: int) -> str | None:
-    with closing(db()) as con:
-        row = con.execute("SELECT lang FROM settings WHERE chat = ?", (chat,)).fetchone()
+    row = fetchone("SELECT lang FROM settings WHERE chat = ?", (chat,))
     return row[0] if row else None
 
 
 def set_lang(chat: int, lang: str) -> None:
-    with closing(db()) as con:
-        con.execute(
+    if USE_MYSQL:
+        execute(
+            "INSERT INTO settings (chat, lang) VALUES (?, ?) "
+            "ON DUPLICATE KEY UPDATE lang = VALUES(lang)",
+            (chat, lang),
+        )
+    else:
+        execute(
             "INSERT INTO settings (chat, lang) VALUES (?, ?) "
             "ON CONFLICT(chat) DO UPDATE SET lang = excluded.lang",
             (chat, lang),
@@ -77,16 +147,21 @@ def set_lang(chat: int, lang: str) -> None:
 
 
 def get_offset() -> int:
-    with closing(db()) as con:
-        row = con.execute("SELECT value FROM kv WHERE key = 'offset'").fetchone()
+    row = fetchone("SELECT v FROM kv WHERE k = 'offset'")
     return int(row[0]) if row and row[0].isdigit() else 0
 
 
 def set_offset(value: int) -> None:
-    with closing(db()) as con:
-        con.execute(
-            "INSERT INTO kv (key, value) VALUES ('offset', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    if USE_MYSQL:
+        execute(
+            "INSERT INTO kv (k, v) VALUES ('offset', ?) "
+            "ON DUPLICATE KEY UPDATE v = VALUES(v)",
+            (str(value),),
+        )
+    else:
+        execute(
+            "INSERT INTO kv (k, v) VALUES ('offset', ?) "
+            "ON CONFLICT(k) DO UPDATE SET v = excluded.v",
             (str(value),),
         )
 
@@ -158,19 +233,6 @@ def tr(chat: int, key: str, **kw) -> str:
     return template.format(**kw) if kw else template
 
 
-def load_env() -> None:
-    p = BASE / ".env"
-    if not p.exists():
-        return
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip("'\""))
-
-
-load_env()
 TOKEN = os.environ.get("AM_BOT_TOKEN", "").strip()
 ALLOW: set[int] = set()
 for _x in os.environ.get("AM_BOT_ALLOW", "").replace(" ", "").split(","):

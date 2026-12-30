@@ -1,10 +1,11 @@
 [project]
 name = "am-bot"
-version = "0.11.0"
+version = "0.12.0"
 description = "Telegram bot that downloads Apple Music songs/albums/playlists via gamdl"
 requires-python = ">=3.11"
 dependencies = [
     "gamdl[widevine]",
+    "pymysql",
 ]
 
 [tool.uv]

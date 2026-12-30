@@ -12,6 +12,7 @@ from pathlib import Path
 
 os.environ.setdefault("AM_BOT_TOKEN", "test-token")
 import bot  # noqa: E402
+bot.USE_MYSQL = False  # self-check always exercises the SQLite backend
 
 seen: list[tuple[str, bytes]] = []
 
