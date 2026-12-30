@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -41,7 +42,7 @@ def load_env() -> None:
 
 load_env()
 
-WORK = Path(os.environ.get("AM_BOT_WORKDIR") or BASE / ".downloads")
+WORK = Path(os.environ.get("AM_BOT_WORKDIR") or Path(tempfile.gettempdir()) / "am-bot")
 MAX_UPLOAD = 49 * 1024 * 1024  # Bot API cloud upload cap is 50MB
 URL_RE = re.compile(r"https?://music\.apple\.com/\S+")
 AUDIO_EXT = {".m4a", ".mp3", ".flac", ".wav", ".aac", ".ogg", ".opus"}
@@ -567,7 +568,7 @@ def handle_update(u: dict) -> None:
 
 
 def main() -> None:
-    WORK.mkdir(parents=True, exist_ok=True)
+    WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
     for stale in WORK.glob("*/*"):  # leftover job dirs from a crashed run
         shutil.rmtree(stale, ignore_errors=True)
     api("setMyCommands", {"commands": COMMANDS})
